@@ -1,0 +1,42 @@
+# Grants
+
+A grant is a line you write in the prompt. The agent passes it to the
+`github_lab` tool verbatim; the plugin parses it against a fixed grammar and
+refuses anything that does not match exactly. Nothing the plugin does is
+authorized by anything else.
+
+## Action grants
+
+```
+[github <branch> <action>]
+```
+
+- `branch` must match `^(feat|fix|docs|test|refactor|ci)/<slug>`, where the slug is 2–61 characters of lowercase alphanumerics and dashes.
+- `action` is one of:
+
+| Action | Extra parameters the tool call carries | What happens |
+| --- | --- | --- |
+| `commit` | `title`, plus `paths` or `stageAll: true` | Commits on the granted branch. Staging is always explicit; silent staging of unknown changes is not offered. |
+| `push` | — | Pushes the granted branch to the configured remote. |
+| `pr` | `title`, `body` (optionally `base`) | Opens a pull request for the granted branch. |
+| `merge` | `pr` number (plus `headSha`/`base` when known) | Merges the pull request — see [Merging](merging.md). |
+
+## Planning grants
+
+```
+[github plan status]                 # board contents + current target
+[github plan target <query>]         # set (or report) the session target item
+[github plan draft <title>]          # create a draft item
+[github plan block <id?> <reason>]   # mark an item blocked, with the reason
+[github plan release <version>]      # mark the target released with a version label
+```
+
+Planning talks to the configured Projects board. Without `board.projectId`,
+every planning command refuses with a clear reason — never a silent no-op.
+Board setup lives in [Planning board](planning.md).
+
+## Rules that apply to every grant
+
+- **Exact grammar.** A line must match `[github <branch> <action>]` or `[github plan <command> ...]` exactly; anything else is refused as "not a github-lab grant line".
+- **No escalation.** Each action needs its own grant: `commit` ⊄ `push` ⊄ `pr` ⊄ `merge`. See [Safety model](safety.md).
+- **Bounded lifetime.** A grant stops being actionable after `grantTtlMs` ([Configuration](configuration.md)); the lifetime bounds themselves are hardcoded.

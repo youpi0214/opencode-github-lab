@@ -1,29 +1,22 @@
-# opencode-github-lab
+<h1 align="center">opencode-github-lab</h1>
 
-Guardrailed GitHub automation for [OpenCode](https://opencode.ai) agents: the
-agent can commit, push, open pull requests, merge, and keep a planning board —
-but only through grant lines you write yourself, inside safety rules that no
-configuration can relax.
+<p align="center">
+  Guardrailed GitHub automation for OpenCode agents — you write the grant,
+  the agent does the Git.
+</p>
 
-[![CI](https://github.com/youpi0214/opencode-github-lab/actions/workflows/ci.yml/badge.svg)](https://github.com/youpi0214/opencode-github-lab/actions/workflows/ci.yml)
-![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)
+<p align="center">
+  <a href="https://github.com/youpi0214/opencode-github-lab/actions/workflows/ci.yml"><img src="https://github.com/youpi0214/opencode-github-lab/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
+</p>
 
-- **Configuration controls scope** — which repository and local clone, which CI gates, which planning board, agent and model binding, grant lifetime, merge mode.
-- **Safety is hardcoded** — the grant grammar and its lifetime, a no-escalation permission ladder, branch and commit-title policy, a sensitive-path denylist, CI verification before every merge, squash-only merges.
-
-## How it works
-
-1. You authorize an operation with a **grant line** in your prompt, e.g. `[github feat/my-change pr]` or `[github plan draft board integration]`.
-2. The agent calls the `github_lab` tool with the grant line verbatim, plus the structured parameters the operation needs.
-3. The plugin parses the grant against its grammar, validates it against the policy, executes, and re-reads the outcome to verify it. Refused and pending decisions never mutate anything.
-
-Nothing runs without a grant, and no grant escalates: a `commit` grant does not unlock `push`, and `push` does not unlock `merge`.
+- 🎟️ **Grant-first** — no grant line, no operation; `[github feat/my-change pr]` is the whole syntax.
+- 🛡️ **Hardcoded safety** — no-escalation ladder, CI-gated squash-only merges, path denylist.
+- 📋 **Planning board** — drafts, targets, and releases on a GitHub Projects board.
 
 ## Install
 
 You need OpenCode, the [GitHub CLI](https://cli.github.com/) (`gh`, authenticated), and `git`.
-
-Add the package to the `plugins` array in your `opencode.json`:
 
 ```jsonc
 {
@@ -42,7 +35,13 @@ Add the package to the `plugins` array in your `opencode.json`:
 }
 ```
 
-Invalid options stop the plugin at load time with every issue listed — a misconfigured plugin never starts in a degraded state. See [Configuration](docs/configuration.md) for every option; a fully annotated example lives in [github-lab.example.json](github-lab.example.json).
+Invalid options stop the plugin at load time with every issue listed — see [Configuration](docs/configuration.md).
+
+## How it works
+
+1. You write a **grant line** in the prompt, e.g. `[github feat/my-change pr]`.
+2. The agent calls `github_lab` with the grant verbatim plus the operation's parameters.
+3. The plugin validates policy, executes, and verifies the outcome — refusals never mutate.
 
 ## Documentation
 

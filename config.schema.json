@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/youpi0214/opencode-github-lab/main/config.schema.json",
+  "title": "opencode-github-lab configuration",
+  "description": "Schema for the plugin's `options` block in opencode.json. The runtime validator (src/config.ts) additionally enforces rules JSON Schema cannot express: no check in both required and skippable, no \"..\" segments in root, no whitespace in remote/model.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["repo", "root"],
+  "properties": {
+    "repo": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$",
+      "description": "Target GitHub repository as \"owner/name\"."
+    },
+    "root": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Absolute path of the local clone. A leading \"~\" is expanded to the home directory; \"..\" segments are rejected at load time."
+    },
+    "remote": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^(?!-)(?!.*\\s).+$",
+      "default": "origin",
+      "description": "Git remote (name or URL) used for pushes. Must not start with \"-\" or contain whitespace."
+    },
+    "ci": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "CI check names as they appear in the repository's checks. A check cannot be both required and skippable (enforced at load time).",
+      "properties": {
+        "required": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 },
+          "description": "Checks that must report success before a merge is considered."
+        },
+        "skippable": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 },
+          "description": "Checks that may be skipped (with a documented reason) instead of blocking a merge."
+        }
+      }
+    },
+    "board": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Planning-board settings. Omit `projectId` to disable board features.",
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Node ID of the GitHub Projects (V2) board to use."
+        }
+      }
+    },
+    "merge": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "How granted merges are carried out.",
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": ["manual", "auto"],
+          "default": "manual",
+          "description": "\"manual\": verify and merge immediately on grant, or refuse with a pending-gates report. \"auto\": arm GitHub auto-merge (squash-only) on grant; GitHub merges once required checks pass. Auto mode refuses to arm unless the base branch enforces required status checks and the repository allows auto-merge."
+        }
+      }
+    },
+    "agent": {
+      "type": "string",
+      "minLength": 1,
+      "default": "build",
+      "description": "Agent the plugin's planning features bind to."
+    },
+    "model": {
+      "type": "string",
+      "description": "Model binding as \"provider/model\". Empty string keeps the session default."
+    },
+    "grantTtlMs": {
+      "type": "integer",
+      "minimum": 60000,
+      "maximum": 86400000,
+      "default": 7200000,
+      "description": "Lifetime of a single prompt grant, in milliseconds. Hard-bounded to 1 minute through 24 hours."
+    }
+  }
+}

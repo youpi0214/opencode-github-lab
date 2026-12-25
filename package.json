@@ -1,0 +1,47 @@
+{
+  "name": "opencode-github-lab",
+  "version": "0.1.0",
+  "description": "Guardrailed GitHub workflow plugin for OpenCode: explicit grants, conventional branches, CI-gated merges, private planning board",
+  "keywords": [
+    "opencode",
+    "opencode-plugin",
+    "github",
+    "ci",
+    "workflow",
+    "guardrails"
+  ],
+  "license": "MIT",
+  "type": "module",
+  "main": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "config.schema.json",
+    "github-lab.example.json"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/*.test.ts",
+    "scrub": "bash scripts/scrub.sh"
+  },
+  "dependencies": {
+    "@opencode/plugin": "^2.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/youpi0214/opencode-github-lab.git"
+  },
+  "bugs": {
+    "url": "https://github.com/youpi0214/opencode-github-lab/issues"
+  },
+  "homepage": "https://github.com/youpi0214/opencode-github-lab#readme",
+  "publishConfig": {
+    "access": "public"
+  }
+}

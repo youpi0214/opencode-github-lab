@@ -2,7 +2,7 @@
  * Planning module for opencode-github-lab.
  *
  * Orchestrates `[github plan ...]` commands against an injectable board
- * port. The GitHub Projects (V2) adapter ships with the board PR; until
+ * port. The GitHub Projects adapter (board.ts) implements it; until
  * a board exists (no port wired, or `board.projectId` empty) every
  * planning command refuses with a clear reason - never a silent no-op.
  *

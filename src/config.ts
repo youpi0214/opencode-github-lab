@@ -43,7 +43,7 @@ export interface CiConfig {
 }
 
 export interface BoardConfig {
-  /** GitHub Projects (V2) node ID for the planning board; empty disables it. */
+  /** GitHub Projects node ID for the planning board; empty disables it. */
   projectId: string;
 }
 

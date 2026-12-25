@@ -289,7 +289,10 @@ export default Plugin.define({
           "Commit grants also need `title` plus `paths` or `stageAll`; pull-request " +
           "grants need `title` and `body`; merge grants need `pr` (plus `headSha` and " +
           "`base` when known). Planning grants take the form " +
-          '"[github plan <status|target|draft|block|release> ...]".',
+          '"[github plan <status|target|draft|block|release> ...]". ' +
+          "Full documentation lives at https://github.com/youpi0214/opencode-github-lab; " +
+          "consult it when the user asks how the plugin works or when you need exact " +
+          "grant syntax, safety rules, or troubleshooting.",
         input: TOOL_INPUT_SCHEMA,
         execute: async (input) => {
           const parsed = validateToolInput(input);

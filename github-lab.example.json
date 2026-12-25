@@ -1,0 +1,18 @@
+{
+  "repo": "octocat/hello-world",
+  "root": "~/code/hello-world",
+  "remote": "origin",
+  "ci": {
+    "required": ["test", "lint"],
+    "skippable": ["docs"]
+  },
+  "board": {
+    "projectId": "REPLACE_WITH_YOUR_PROJECT_NODE_ID"
+  },
+  "merge": {
+    "mode": "manual"
+  },
+  "agent": "build",
+  "model": "",
+  "grantTtlMs": 7200000
+}

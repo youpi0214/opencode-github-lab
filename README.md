@@ -1,6 +1,6 @@
 # opencode-github-lab
 
-A guardrailed GitHub workflow plugin for [OpenCode](https://opencode.ai) (V2): the agent can commit, push, open pull requests, merge, and maintain a planning board — but only when you explicitly authorize each operation with a grant line, and always within hardcoded safety rules that configuration cannot relax.
+A guardrailed GitHub workflow plugin for [OpenCode](https://opencode.ai): the agent can commit, push, open pull requests, merge, and maintain a planning board — but only when you explicitly authorize each operation with a grant line, and always within hardcoded safety rules that configuration cannot relax.
 
 - **Configuration controls scope**: which repository, which local clone, which CI gates, which planning board, agent/model binding, grant lifetime, and merge mode.
 - **Safety is hardcoded**: the grant grammar and lifetime, the no-escalation permission ladder, branch naming, commit-title policy, a sensitive-path denylist, CI verification before any merge, and squash-only merges.
@@ -15,7 +15,7 @@ Nothing runs without a grant, and no grant escalates: a `commit` grant does not 
 
 ## Install
 
-You need OpenCode with V2 plugin support, the [GitHub CLI](https://cli.github.com/) (`gh`, authenticated), and `git`.
+You need OpenCode, the [GitHub CLI](https://cli.github.com/) (`gh`, authenticated), and `git`.
 
 Add the package to the `plugins` array in your `opencode.json`, with an `options` block:
 
@@ -49,7 +49,7 @@ A fully annotated example lives in [github-lab.example.json](github-lab.example.
 | `remote` | no | `origin` | Git remote used for pushes. Must not start with `-` or contain whitespace. |
 | `ci.required` | no | `[]` | Check names that must report success before a merge is considered. |
 | `ci.skippable` | no | `[]` | Check names that may be skipped (with a reason) instead of blocking. A check cannot be in both lists. |
-| `board.projectId` | no | `""` | GitHub Projects (V2) node ID for planning commands. Empty disables planning. |
+| `board.projectId` | no | `""` | GitHub Projects node ID for planning commands. Empty disables planning. |
 | `merge.mode` | no | `manual` | `manual` verifies and merges on grant; `auto` arms GitHub's auto-merge. See [Merge modes](#merge-modes). |
 | `agent` | no | `build` | Agent the planning features bind to. |
 | `model` | no | `""` | `provider/model` binding; empty keeps the session default. |
@@ -85,7 +85,7 @@ Unknown keys are rejected at every level of the options object.
 [github plan release <version>]      # mark the target released with a version label
 ```
 
-Planning talks to the configured Projects (V2) board. Without `board.projectId`, every planning command refuses with a clear reason — never a silent no-op.
+Planning talks to the configured Projects board. Without `board.projectId`, every planning command refuses with a clear reason — never a silent no-op.
 
 ## Safety model (hardcoded)
 
@@ -119,7 +119,7 @@ gh pr merge --disable-auto <pr>
 
 ## Planning board
 
-The board is a GitHub Projects (V2) project, referenced by its **node ID** (`board.projectId` — the number in the project URL is not it). Requirements:
+The board is a GitHub Projects project, referenced by its **node ID** (`board.projectId` — the number in the project URL is not it). Requirements:
 
 - a single-select field named **Status** (matched case-insensitively; the adapter discovers it once and caches it);
 - options matching the planning statuses — **Draft**, **Blocked**, **Released** (case-insensitive). The default project template's options (Todo / In progress / Done) will not match: rename them or add the three.

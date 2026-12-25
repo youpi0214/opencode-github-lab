@@ -1,7 +1,7 @@
 /**
  * Board adapter for opencode-github-lab.
  *
- * Implements the planning board port over GitHub Projects (V2) through
+ * Implements the planning board port over GitHub Projects through
  * `gh api graphql`, reusing the reader module's injectable command
  * executor so tests run fully offline.
  *
@@ -215,7 +215,7 @@ export class ProjectBoard implements PlanBoardPort {
   constructor(projectId: string, exec: CommandExecutor) {
     const trimmed = projectId.trim();
     if (trimmed === "") {
-      throw new BoardError("board.projectId must be a non-empty Projects (V2) node ID");
+      throw new BoardError("board.projectId must be a non-empty GitHub Projects node ID");
     }
     this.#projectId = trimmed;
     this.#exec = exec;
@@ -387,7 +387,7 @@ export class ProjectBoard implements PlanBoardPort {
     const project = asObject(pickPath(data, "node"));
     if (project === null) {
       throw new BoardError(
-        `board.projectId "${this.#projectId}" does not resolve to a Projects (V2) project`,
+        `board.projectId "${this.#projectId}" does not resolve to a GitHub Projects project`,
       );
     }
     return project;

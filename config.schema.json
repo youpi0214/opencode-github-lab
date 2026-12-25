@@ -51,7 +51,7 @@
         "projectId": {
           "type": "string",
           "minLength": 1,
-          "description": "Node ID of the GitHub Projects (V2) board to use."
+          "description": "Node ID of the GitHub Projects board to use."
         }
       }
     },

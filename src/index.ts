@@ -1,7 +1,7 @@
 /**
  * Plugin entry point for opencode-github-lab.
  *
- * Wires the modules together behind the OpenCode V2 plugin API:
+ * Wires the modules together behind the OpenCode plugin API:
  *
  * - `ctx.options` is parsed through the fail-closed config validator;
  *   invalid options stop the plugin from loading, loudly.

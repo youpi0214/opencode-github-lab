@@ -3,6 +3,15 @@ name: release
 on:
   push:
     branches: [main]
+  # On-demand publish of an existing release tag. A re-run of a failed run
+  # reuses the workflow file from the original commit, so a workflow fix
+  # cannot rescue an already-failed run; dispatching from main can.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to publish, e.g. opencode-github-lab-v0.2.0'
+        required: true
+        type: string
 
 # Release runs must never be cancelled mid-flight: a half-created release
 # leaves the manifest and the tag out of step.
@@ -16,6 +25,8 @@ permissions:
 
 jobs:
   release-please:
+    # Only meaningful on pushes to main; dispatch goes straight to publish.
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -31,8 +42,13 @@ jobs:
 
   publish:
     needs: release-please
-    # Explicit comparison: the output is the string "true"/"false".
-    if: ${{ needs.release-please.outputs.release_created == 'true' }}
+    # Push: publish only when release-please created a release (the output
+    # is the string "true"/"false"). Dispatch: release-please is skipped, so
+    # always() is required for this job to run at all.
+    if: >-
+      always() &&
+      (github.event_name == 'workflow_dispatch' ||
+       needs.release-please.outputs.release_created == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -41,19 +57,28 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ needs.release-please.outputs.tag_name }}
+          # Dispatch names the tag explicitly; on push use what
+          # release-please produced.
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || needs.release-please.outputs.tag_name }}
       - uses: actions/setup-node@v7
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
       - name: verify the tag matches the package version
         env:
-          TAG_NAME: ${{ needs.release-please.outputs.tag_name }}
+          TAG_NAME: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || needs.release-please.outputs.tag_name }}
         run: |
-          tag="${TAG_NAME#v}"
+          if [ -z "$TAG_NAME" ]; then
+            echo "::error::no release tag resolved"
+            exit 1
+          fi
+          # release-please tags single packages as <package-name>-v<version>;
+          # the bootstrap v0.1.0 tag was plain. Strip either prefix.
+          tag="${TAG_NAME##*-v}"
+          tag="${tag#v}"
           pkg="$(node -p "require('./package.json').version")"
           if [ "$tag" != "$pkg" ]; then
-            echo "::error::tag ${TAG_NAME} does not match package version ${pkg}"
+            echo "::error::tag ${TAG_NAME} (version ${tag}) does not match package version ${pkg}"
             exit 1
           fi
       - run: npm ci

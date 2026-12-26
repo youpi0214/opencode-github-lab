@@ -1,6 +1,6 @@
 {
   "name": "opencode-github-lab",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Guardrailed GitHub workflow plugin for OpenCode: explicit grants, conventional branches, CI-gated merges, private planning board",
   "keywords": [
     "opencode",

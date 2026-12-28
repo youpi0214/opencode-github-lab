@@ -267,9 +267,15 @@ export class Operations {
    *   arming. An armed auto-merge persists until merged or disarmed; the
    *   grant TTL does not expire it on GitHub's side.
    *
-   * A refused or pending decision never mutates anything.
+   * A refused or pending decision never mutates anything. With
+   * `dryRun: true`, an eligible decision is reported as what WOULD
+   * happen; no mutating command is executed.
    */
-  async merge(input: { intent: GrantIntent; binding: GrantBinding }): Promise<OperationResult> {
+  async merge(input: {
+    intent: GrantIntent;
+    binding: GrantBinding;
+    dryRun?: boolean;
+  }): Promise<OperationResult> {
     if (input.intent.kind !== "action" || input.intent.action !== "merge") {
       return refused(["the merge operation requires a merge grant"]);
     }
@@ -293,9 +299,9 @@ export class Operations {
     }
 
     if (this.#config.merge.mode === "auto") {
-      return this.#armAutoMerge(input.intent, input.binding, prNumber, pr);
+      return this.#armAutoMerge(input.intent, input.binding, prNumber, pr, input.dryRun);
     }
-    return this.#executeManualMerge(input.intent, input.binding, prNumber, pr);
+    return this.#executeManualMerge(input.intent, input.binding, prNumber, pr, input.dryRun);
   }
 
   async #executeManualMerge(
@@ -303,6 +309,7 @@ export class Operations {
     binding: GrantBinding,
     prNumber: number,
     pr: PullRequestEvidence,
+    dryRun?: boolean,
   ): Promise<OperationResult> {
     let checks: CheckEvidence[];
     let compare: AncestryEvidence;
@@ -331,6 +338,12 @@ export class Operations {
     if (decision.state === "pending") {
       return pending(decision.reasons);
     }
+    if (dryRun === true) {
+      return completed(
+        `dry run: pull request #${prNumber} would be merged (squash); nothing was executed`,
+        { decision },
+      );
+    }
 
     const result = await this.#exec("gh", ["pr", "merge", String(prNumber), "--squash"]);
     if (result.code !== 0) return commandFailure(result, "gh pr merge");
@@ -342,6 +355,7 @@ export class Operations {
     binding: GrantBinding,
     prNumber: number,
     pr: PullRequestEvidence,
+    dryRun?: boolean,
   ): Promise<OperationResult> {
     let armEvidence: ArmEvidence;
     try {
@@ -356,6 +370,12 @@ export class Operations {
     }
     if (decision.state === "pending") {
       return pending(decision.reasons);
+    }
+    if (dryRun === true) {
+      return completed(
+        `dry run: pull request #${prNumber} would be armed for auto-merge (squash); nothing was executed`,
+        { decision },
+      );
     }
 
     const result = await this.#exec("gh", ["pr", "merge", String(prNumber), "--auto", "--squash"]);

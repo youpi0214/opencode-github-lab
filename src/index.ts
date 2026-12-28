@@ -54,6 +54,8 @@ export interface LabToolInput {
   readonly paths?: readonly string[];
   /** Opt-in: stage all changes for a commit. */
   readonly stageAll?: boolean;
+  /** Opt-in: evaluate and report what would happen, executing no mutation. */
+  readonly dryRun?: boolean;
 }
 
 const INPUT_FIELDS = new Set([
@@ -65,6 +67,7 @@ const INPUT_FIELDS = new Set([
   "body",
   "paths",
   "stageAll",
+  "dryRun",
 ]);
 
 /**
@@ -99,6 +102,9 @@ export function validateToolInput(value: unknown): {
   if (raw.stageAll !== undefined && typeof raw.stageAll !== "boolean") {
     issues.push("stageAll: expected a boolean");
   }
+  if (raw.dryRun !== undefined && typeof raw.dryRun !== "boolean") {
+    issues.push("dryRun: expected a boolean");
+  }
   if (raw.paths !== undefined) {
     if (!Array.isArray(raw.paths) || raw.paths.some((path) => typeof path !== "string")) {
       issues.push("paths: expected an array of strings");
@@ -115,6 +121,7 @@ export function validateToolInput(value: unknown): {
       body: raw.body as string | undefined,
       paths: raw.paths as readonly string[] | undefined,
       stageAll: raw.stageAll as boolean | undefined,
+      dryRun: raw.dryRun as boolean | undefined,
     },
   };
 }
@@ -168,6 +175,9 @@ export function createLab(
     }
     const intentIssues = validateIntent(intent);
     if (intentIssues.length > 0) return refused(intentIssues);
+    if (input.dryRun === true && !(intent.kind === "action" && intent.action === "merge")) {
+      return refused(["dryRun is supported for merge grants only"]);
+    }
     if (intent.kind === "doctor") {
       return doctorReport(await runDoctor(doctorChecks(config, reader, exec)));
     }
@@ -223,7 +233,7 @@ export function createLab(
           issuedAt,
           expiresAt: issuedAt + config.grantTtlMs,
         };
-        return operations.merge({ intent, binding });
+        return operations.merge({ intent, binding, dryRun: input.dryRun });
       }
     }
   }
@@ -263,6 +273,11 @@ const TOOL_INPUT_SCHEMA = {
       type: "boolean",
       description: "Opt-in: stage all changes for a commit.",
     },
+    dryRun: {
+      type: "boolean",
+      description:
+        "Opt-in: evaluate everything and report what would happen without executing any mutation (merge grants).",
+    },
   },
   required: ["grant"],
   additionalProperties: false,
@@ -292,7 +307,8 @@ export default Plugin.define({
           "verbatim as `grant` and never run an operation the user did not grant. " +
           "Commit grants also need `title` plus `paths` or `stageAll`; pull-request " +
           "grants need `title` and `body`; merge grants need `pr` (plus `headSha` and " +
-          "`base` when known). Planning grants take the form " +
+          "`base` when known) and accept `dryRun: true` to preview without executing. " +
+          "Planning grants take the form " +
           '"[github plan <status|target|draft|block|release> ...]". ' +
           'A read-only health check takes the form "[github doctor]". ' +
           "Full documentation lives at https://github.com/youpi0214/opencode-github-lab; " +

@@ -429,6 +429,117 @@ export function ciChecks(config: LabConfig, reader: Reader): DoctorCheck[] {
 }
 
 /* ------------------------------------------------------------------ */
+/* Merge-mode reality check                                            */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Merge-mode check: predicts the arm guard's verdicts before a grant
+ * depends on them. Manual mode always works (merges execute on the
+ * explicit grant); auto mode mirrors evaluateArmGuard's preconditions -
+ * mandatory gates configured, the repository allowing auto-merge, and
+ * base-branch protection covering every mandatory gate.
+ */
+export function mergeChecks(config: LabConfig, reader: Reader): DoctorCheck[] {
+  return [
+    {
+      name: "merge-mode",
+      async run() {
+        if (config.merge.mode !== "auto") {
+          return {
+            name: "merge-mode",
+            status: "pass",
+            lines: [
+              `merge.mode is "${config.merge.mode}": merges execute on an explicit grant only; nothing is armed`,
+            ],
+          };
+        }
+        let defaultBranch: string;
+        try {
+          const repo = await reader.ghJson<{ default_branch?: string }>([
+            "api",
+            `repos/${config.repo}`,
+          ]);
+          defaultBranch = repo.default_branch ?? "";
+        } catch (error) {
+          return {
+            name: "merge-mode",
+            status: "fail",
+            lines: [
+              `cannot read repository settings: ${errorMessage(error)}`,
+              "check 'gh auth status' and the 'repo' option",
+            ],
+          };
+        }
+        if (defaultBranch === "") {
+          return {
+            name: "merge-mode",
+            status: "fail",
+            lines: ["the repository response did not report a default branch"],
+          };
+        }
+        const lines = [`merge.mode is "auto"; base branch: ${defaultBranch}`];
+        if (config.ci.required.length === 0) {
+          return {
+            name: "merge-mode",
+            status: "fail",
+            lines: [
+              ...lines,
+              'merge.mode is "auto" but ci.required is empty; arming is refused without mandatory gates (hardcoded policy)',
+            ],
+          };
+        }
+        let evidence;
+        try {
+          evidence = await reader.readArmEvidence(defaultBranch);
+        } catch (error) {
+          return {
+            name: "merge-mode",
+            status: "fail",
+            lines: [
+              ...lines,
+              `cannot read branch-protection evidence: ${errorMessage(error)}`,
+              "check 'gh auth status' and ruleset/protection access",
+            ],
+          };
+        }
+        const problems: string[] = [];
+        if (!evidence.allowAutoMerge) {
+          problems.push(
+            "the repository does not allow auto-merge (repo setting allow_auto_merge is off)",
+          );
+        }
+        const uncovered = config.ci.required.filter(
+          (gate) => !evidence.protectionRequiredChecks.includes(gate),
+        );
+        if (uncovered.length > 0) {
+          problems.push(
+            `base-branch protection does not cover mandatory gate(s): ${uncovered.join(", ")}`,
+          );
+        }
+        if (problems.length > 0) {
+          const failLines = [
+            ...lines,
+            ...problems,
+            "arming would be refused; fix the repository settings or protection, or switch merge.mode to manual",
+          ];
+          if (evidence.protectionRequiredChecks.length === 0) {
+            failLines.push(
+              "no protection contexts were readable; if protection exists, check 'gh auth status' and ruleset access",
+            );
+          }
+          return { name: "merge-mode", status: "fail", lines: failLines };
+        }
+        lines.push(
+          `protection covers all ${config.ci.required.length} mandatory gate(s); the repository allows auto-merge`,
+        );
+        lines.push("armed auto-merge persists until merged or disarmed: gh pr merge --disable-auto <pr>");
+        return { name: "merge-mode", status: "pass", lines };
+      },
+    },
+  ];
+}
+
+/* ------------------------------------------------------------------ */
 /* Registry                                                            */
 /* ------------------------------------------------------------------ */
 
@@ -442,6 +553,7 @@ export function doctorChecks(
     ...repositoryChecks(config, reader),
     ...boardChecks(config, exec),
     ...ciChecks(config, reader),
+    ...mergeChecks(config, reader),
   ];
 }
 

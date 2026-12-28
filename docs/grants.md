@@ -50,7 +50,10 @@ Draft/Blocked/Released options planning needs. No board configured: the
 board check is skipped, not failed. It also discovers the CI check names
 the repository actually produces (default branch plus recent PR heads) and
 warns when a `ci.required` gate has not been observed — exact-name matching
-means a typo'd gate would keep merges waiting forever. Run it after
+means a typo'd gate would keep merges waiting forever. When `merge.mode`
+is `auto`, it predicts the arming preconditions — the repository's
+auto-merge setting and protection covering every mandatory gate — so a
+refusal never comes as a surprise. Run it after
 changing the configuration, or whenever an operation fails in a way that
 smells like setup. See [Troubleshooting](troubleshooting.md).
 

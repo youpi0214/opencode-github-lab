@@ -16,7 +16,8 @@ pending-gates report — nothing mutates.
 The grant arms GitHub's auto-merge (squash-only) instead. Arming is refused
 unless the repository allows auto-merge **and** base-branch protection
 enforces every check in `ci.required` — otherwise "auto" would merge
-instantly with nothing to wait for.
+instantly with nothing to wait for. `[github doctor]` predicts these
+preconditions before a grant depends on them.
 
 An armed auto-merge **persists until it is merged or disarmed**: the grant
 lifetime does not expire it on GitHub's side. The arm-time output prints the

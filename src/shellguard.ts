@@ -535,26 +535,42 @@ function inspectInvocation(tokens: RawToken[], at: number, isGh: boolean): Guard
 }
 
 /**
- * Indices at which a git/gh token can actually be an invocation: the first
- * token of a segment (quoting does not hide a command word), or an
- * unquoted token following a command prefix / environment assignment.
+ * Whether the token at `i` can actually be an invocation: the first token of
+ * a segment (quoting does not hide a command word), or an unquoted git/gh
+ * token preceded by a command prefix / environment assignment - directly, or
+ * across flags only (`xargs -0 git push`, `sudo -n git push`). Words and
+ * values break the chain: `sudo -u root git push` slips through (the flag's
+ * value is a word; documenting the limit beats guessing at every wrapper's
+ * flag grammar), and literal mentions (`echo git push`) stay allowed.
  */
+function followsCommandContext(tokens: RawToken[], i: number): boolean {
+  if (i === 0) return true;
+  const prev = tokens[i - 1] as RawToken;
+  if (
+    !prev.quoted &&
+    (COMMAND_PREFIXES.has(prev.text) || ASSIGNMENT_PATTERN.test(prev.text))
+  ) {
+    return true;
+  }
+  // Walk back from the tool across flags only; any word or value (a flag's
+  // argument, e.g. `sudo -u root ...`) breaks the chain.
+  for (let j = i - 1; j >= 0; j -= 1) {
+    const t = tokens[j] as RawToken;
+    if (t.quoted) return false;
+    if (COMMAND_PREFIXES.has(t.text)) return true;
+    if (!t.text.startsWith("-")) return false;
+  }
+  return false;
+}
+
+/** Indices at which a git/gh token can actually be an invocation. */
 function invocationIndices(tokens: RawToken[]): { index: number; isGh: boolean }[] {
   const found: { index: number; isGh: boolean }[] = [];
   for (let i = 0; i < tokens.length; i += 1) {
     const t = tokens[i] as RawToken;
     if (!isGitToken(t.text) && !isGhToken(t.text)) continue;
-    const atHead = i === 0;
-    let afterPrefix = false;
-    if (i > 0) {
-      const prev = tokens[i - 1] as RawToken;
-      afterPrefix =
-        !t.quoted &&
-        (COMMAND_PREFIXES.has(prev.text) || ASSIGNMENT_PATTERN.test(prev.text));
-    }
-    if (atHead || afterPrefix) {
-      found.push({ index: i, isGh: isGhToken(t.text) });
-    }
+    if (!followsCommandContext(tokens, i)) continue;
+    found.push({ index: i, isGh: isGhToken(t.text) });
   }
   return found;
 }

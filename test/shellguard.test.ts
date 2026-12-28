@@ -78,6 +78,10 @@ const DENY_CASES: [string, string][] = [
   ["FOO=1 git push", "git push"],
   ["exec git push", "git push"],
   ["echo x | xargs git push", "git push"],
+  ["xargs -0 git push", "git push"],
+  ["sudo -n git push", "git push"],
+  ["env -i git push", "git push"],
+  ["find . -exec git push {} \\;", "git push"],
   ["git push > /dev/null", "git push"],
   ["git push # just in case", "git push"],
   ["git push || true", "git push"],
@@ -262,6 +266,13 @@ const ALLOW_CASES: string[] = [
   "echo git push",
   "echo \"use [github feat/x push]\"",
   "printf 'git push\\n'",
+  "command -v git",
+  "xargs git status",
+  "sudo git status",
+  // Documented limit: a word-valued flag between prefix and tool breaks the
+  // chain (see followsCommandContext). Pinned so the behaviour is specified,
+  // not accidental; the honest-boundary docs cover the class of evasion.
+  "sudo -u root git status",
   "grep -rn \"gh pr merge\" docs/",
   // unrelated commands pass through
   "",

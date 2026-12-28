@@ -431,3 +431,57 @@ test("merge dry run: a failed gate refuses exactly as a live run would", async (
   const result = await ops.merge({ intent: mergeGrant, binding: binding(), dryRun: true });
   assert.equal(result.state, "refused");
 });
+
+/* ---------------- write actions: dry run ---------------- */
+
+test("commit dry run: validates and previews without staging or committing", async () => {
+  // Only the branch-check route: an executed add/commit would fail with 127.
+  const ops = manualOps([gitQ("rev-parse --abbrev-ref HEAD", { stdout: "feat/thing\n" })]);
+  const result = await ops.commit({
+    branch: "feat/thing",
+    title: "feat: wire the widget",
+    paths: ["src/a.ts"],
+    dryRun: true,
+  });
+  assert.equal(result.state, "completed");
+  assert.match(
+    result.message,
+    /dry run: would commit on feat\/thing with title "feat: wire the widget"; nothing was executed/,
+  );
+});
+
+test("commit dry run: validations still refuse before the preview", async () => {
+  const ops = manualOps([]);
+  const noPaths = await ops.commit({ branch: "feat/thing", title: "feat: x", dryRun: true });
+  assert.equal(noPaths.state, "refused");
+  assert.match(noPaths.message, /needs explicit paths or stageAll/);
+  const badTitle = await ops.commit({
+    branch: "feat/thing",
+    title: "Added things",
+    stageAll: true,
+    dryRun: true,
+  });
+  assert.equal(badTitle.state, "refused");
+});
+
+test("push dry run: previews without pushing", async () => {
+  const ops = manualOps([]);
+  const result = await ops.push({ branch: "feat/thing", dryRun: true });
+  assert.equal(result.state, "completed");
+  assert.match(result.message, /dry run: would push feat\/thing to origin; nothing was executed/);
+});
+
+test("pr dry run: resolves the base and previews without creating", async () => {
+  const ops = manualOps([ghApiQ(`repos/${REPO}`, json({ default_branch: "main" }))]);
+  const result = await ops.createPullRequest({
+    branch: "feat/thing",
+    title: "feat: wire the widget",
+    body: "Summary",
+    dryRun: true,
+  });
+  assert.equal(result.state, "completed");
+  assert.match(
+    result.message,
+    /dry run: would create a pull request from feat\/thing into main; nothing was executed/,
+  );
+});

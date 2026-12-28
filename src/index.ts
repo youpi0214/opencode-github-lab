@@ -175,8 +175,10 @@ export function createLab(
     }
     const intentIssues = validateIntent(intent);
     if (intentIssues.length > 0) return refused(intentIssues);
-    if (input.dryRun === true && !(intent.kind === "action" && intent.action === "merge")) {
-      return refused(["dryRun is supported for merge grants only"]);
+    if (input.dryRun === true && intent.kind !== "action") {
+      return refused([
+        "dryRun is supported for action grants (commit, push, pr, merge) only",
+      ]);
     }
     if (intent.kind === "doctor") {
       return doctorReport(await runDoctor(doctorChecks(config, reader, exec)));
@@ -203,10 +205,11 @@ export function createLab(
           body: input.body,
           paths: input.paths,
           stageAll: input.stageAll,
+          dryRun: input.dryRun,
         });
       }
       case "push":
-        return operations.push({ branch: intent.branch });
+        return operations.push({ branch: intent.branch, dryRun: input.dryRun });
       case "pr": {
         if (input.title === undefined || input.body === undefined) {
           return refused(["a pull-request grant needs a title and a body: pass title and body"]);
@@ -216,6 +219,7 @@ export function createLab(
           title: input.title,
           body: input.body,
           base: input.base,
+          dryRun: input.dryRun,
         });
       }
       case "merge": {
@@ -307,8 +311,8 @@ export default Plugin.define({
           "verbatim as `grant` and never run an operation the user did not grant. " +
           "Commit grants also need `title` plus `paths` or `stageAll`; pull-request " +
           "grants need `title` and `body`; merge grants need `pr` (plus `headSha` and " +
-          "`base` when known) and accept `dryRun: true` to preview without executing. " +
-          "Planning grants take the form " +
+          "`base` when known). Action grants accept `dryRun: true` to preview the " +
+          "operation without executing it. Planning grants take the form " +
           '"[github plan <status|target|draft|block|release> ...]". ' +
           'A read-only health check takes the form "[github doctor]". ' +
           "Full documentation lives at https://github.com/youpi0214/opencode-github-lab; " +

@@ -124,7 +124,9 @@ export class Operations {
    * Commit on a granted branch. Staging is always explicit: either a list
    * of repository-relative paths (each guarded by the policy denylist) or
    * an opt-in `stageAll`. Silent staging of unknown changes is not
-   * offered. The clone must actually be on the granted branch.
+   * offered. The clone must actually be on the granted branch. With
+   * `dryRun: true`, every validation runs but nothing is staged or
+   * committed; the result previews the commit that would have happened.
    */
   async commit(input: {
     branch: string;
@@ -132,6 +134,7 @@ export class Operations {
     body?: string;
     paths?: readonly string[];
     stageAll?: boolean;
+    dryRun?: boolean;
   }): Promise<OperationResult> {
     if (!BRANCH_PATTERN.test(input.branch)) {
       return refused([`branch "${input.branch}" does not match the required pattern`]);
@@ -164,6 +167,11 @@ export class Operations {
     if (current !== input.branch) {
       return refused([`local clone is on "${current}", not the granted branch "${input.branch}"`]);
     }
+    if (input.dryRun === true) {
+      return completed(
+        `dry run: would commit on ${input.branch} with title "${input.title}"; nothing was executed`,
+      );
+    }
     const addArgs =
       input.stageAll === true ? ["add", "-A"] : ["add", "--", ...paths];
     const add = await this.#exec("git", ["-C", this.#config.root, ...addArgs]);
@@ -185,9 +193,14 @@ export class Operations {
 
   /* ---------------- push ---------------- */
 
-  async push(input: { branch: string }): Promise<OperationResult> {
+  async push(input: { branch: string; dryRun?: boolean }): Promise<OperationResult> {
     if (!BRANCH_PATTERN.test(input.branch)) {
       return refused([`branch "${input.branch}" does not match the required pattern`]);
+    }
+    if (input.dryRun === true) {
+      return completed(
+        `dry run: would push ${input.branch} to ${this.#config.remote}; nothing was executed`,
+      );
     }
     const result = await this.#exec("git", [
       "-C",
@@ -208,6 +221,7 @@ export class Operations {
     title: string;
     body: string;
     base?: string;
+    dryRun?: boolean;
   }): Promise<OperationResult> {
     if (!BRANCH_PATTERN.test(input.branch)) {
       return refused([`branch "${input.branch}" does not match the required pattern`]);
@@ -227,6 +241,11 @@ export class Operations {
       } catch (error) {
         return failed(`cannot resolve the default branch: ${errorMessage(error)}`);
       }
+    }
+    if (input.dryRun === true) {
+      return completed(
+        `dry run: would create a pull request from ${input.branch} into ${base}; nothing was executed`,
+      );
     }
     const result = await this.#exec("gh", [
       "pr",

@@ -225,16 +225,11 @@ test("validateToolInput: accepts dryRun and rejects non-booleans", () => {
   assert.match(bad.issues.join(" "), /dryRun: expected a boolean/);
 });
 
-test("runGrant: dryRun is refused on non-merge grants", async () => {
+test("runGrant: dryRun is refused on non-action grants", async () => {
   const lab = labWith(fakeExec());
-  const result = await lab.runGrant({
-    grant: "[github feat/thing commit]",
-    title: "feat: x",
-    paths: ["src/x.ts"],
-    dryRun: true,
-  });
+  const result = await lab.runGrant({ grant: "[github doctor]", dryRun: true });
   assert.equal(result.state, "refused");
-  assert.match(result.message, /dryRun is supported for merge grants only/);
+  assert.match(result.message, /dryRun is supported for action grants/);
 });
 
 test("runGrant: dry-run merge previews the decision without executing", async () => {
@@ -284,6 +279,20 @@ test("runGrant: dry-run merge previews the decision without executing", async ()
   });
   assert.equal(result.state, "completed");
   assert.match(result.message, /dry run: pull request #42 would be merged \(squash\)/);
+});
+
+test("runGrant: dry-run commit previews without staging or committing", async () => {
+  // No git add/commit routes: an executed commit would fail with 127.
+  const exec = fakeExec(gitRoute("rev-parse --abbrev-ref HEAD", { stdout: "feat/thing\n" }));
+  const lab = labWith(exec);
+  const result = await lab.runGrant({
+    grant: "[github feat/thing commit]",
+    title: "feat: wire the widget",
+    paths: ["src/x.ts"],
+    dryRun: true,
+  });
+  assert.equal(result.state, "completed");
+  assert.match(result.message, /dry run: would commit on feat\/thing/);
 });
 
 /* ---------------- result formatting ---------------- */

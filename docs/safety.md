@@ -12,3 +12,4 @@ which gates, which board — but none of the following can be configured away.
 - **CI gates.** Every check in `ci.required` must report success; the head SHA and base freshness are re-acquired at merge time, never taken from the grant.
 - **Squash-only.** The plugin only ever merges with squash. In `auto` mode, arming additionally requires that the repository allows auto-merge and that base-branch protection covers every mandatory gate.
 - **Verify after mutate.** Every mutation is re-read to confirm its outcome; an uncertain outcome is reported as indeterminate and never silently retried.
+- **Dry-run previews only.** `dryRun: true` runs every validation and read, then reports what would happen; no mutating command is ever executed.

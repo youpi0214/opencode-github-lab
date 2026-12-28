@@ -386,3 +386,48 @@ test("merge auto: unconfirmed arming is indeterminate", async () => {
   const result = await ops.merge({ intent: mergeGrant, binding: autoBinding() });
   assert.equal(result.state, "indeterminate");
 });
+
+/* ---------------- merge: dry run ---------------- */
+
+test("merge dry run: manual eligible reports the would-be merge without executing", async () => {
+  // No "pr merge" route: if one were issued, the fake returns 127 and the
+  // operation would fail, so a completed result proves nothing ran.
+  const routes = manualMergeRoutes([json(prOpen)]);
+  routes.pop();
+  const ops = manualOps(routes);
+  const result = await ops.merge({ intent: mergeGrant, binding: binding(), dryRun: true });
+  assert.equal(result.state, "completed");
+  assert.match(
+    result.message,
+    /dry run: pull request #42 would be merged \(squash\); nothing was executed/,
+  );
+});
+
+test("merge dry run: auto eligible reports the would-be arm without executing", async () => {
+  // No merge or view routes: an executed arm would fail with 127.
+  const ops = manualOps(
+    [
+      ghApiQ(`repos/${REPO}/pulls/42`, json(prOpen)),
+      ghApiQ(`repos/${REPO}`, json({ default_branch: "main", allow_auto_merge: true })),
+      ghApiQ(`repos/${REPO}/rulesets`, autoRuleset(["main"])),
+    ],
+    autoConfig,
+  );
+  const result = await ops.merge({ intent: mergeGrant, binding: autoBinding(), dryRun: true });
+  assert.equal(result.state, "completed");
+  assert.match(
+    result.message,
+    /dry run: pull request #42 would be armed for auto-merge \(squash\); nothing was executed/,
+  );
+});
+
+test("merge dry run: a failed gate refuses exactly as a live run would", async () => {
+  const routes = manualMergeRoutes(
+    [json(prOpen)],
+    json({ check_runs: [{ name: "check", status: "completed", conclusion: "failure" }] }),
+  );
+  routes.pop();
+  const ops = manualOps(routes);
+  const result = await ops.merge({ intent: mergeGrant, binding: binding(), dryRun: true });
+  assert.equal(result.state, "refused");
+});

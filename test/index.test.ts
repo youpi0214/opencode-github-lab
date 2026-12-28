@@ -214,6 +214,78 @@ test("runGrant: merge builds its binding from trusted values only", async () => 
   assert.match(result.message, /requires a head commit SHA/);
 });
 
+/* ---------------- dry run ---------------- */
+
+test("validateToolInput: accepts dryRun and rejects non-booleans", () => {
+  const ok = validateToolInput({ grant: "[github feat/thing merge]", pr: 5, dryRun: true });
+  assert.ok(!("issues" in ok));
+  assert.equal(ok.input.dryRun, true);
+  const bad = validateToolInput({ grant: "[github feat/thing merge]", dryRun: "yes" });
+  assert.ok("issues" in bad);
+  assert.match(bad.issues.join(" "), /dryRun: expected a boolean/);
+});
+
+test("runGrant: dryRun is refused on non-merge grants", async () => {
+  const lab = labWith(fakeExec());
+  const result = await lab.runGrant({
+    grant: "[github feat/thing commit]",
+    title: "feat: x",
+    paths: ["src/x.ts"],
+    dryRun: true,
+  });
+  assert.equal(result.state, "refused");
+  assert.match(result.message, /dryRun is supported for merge grants only/);
+});
+
+test("runGrant: dry-run merge previews the decision without executing", async () => {
+  const gated = parseConfig({
+    repo: "octocat/hello-world",
+    root: "/srv/project",
+    ci: { required: ["check"] },
+  });
+  const repo = "repos/octocat/hello-world";
+  // No "gh pr merge" route: an executed merge would fail with 127.
+  const exec = fakeExec(
+    {
+      match: (command, args) => command === "gh" && args[0] === "api" && args[1] === `${repo}/pulls/42`,
+      result: {
+        stdout: JSON.stringify({
+          number: 42,
+          state: "open",
+          head: { ref: "feat/thing", sha: "aaa1111" },
+          base: { ref: "main" },
+        }),
+      },
+    },
+    {
+      match: (command, args) => command === "gh" && args[0] === "api" && args[1] === `${repo}/commits/aaa1111/check-runs`,
+      result: {
+        stdout: JSON.stringify({
+          check_runs: [{ name: "check", status: "completed", conclusion: "success" }],
+        }),
+      },
+    },
+    {
+      match: (command, args) => command === "gh" && args[0] === "api" && args[1] === `${repo}/commits/aaa1111/status`,
+      result: { stdout: JSON.stringify({ statuses: [] }) },
+    },
+    {
+      match: (command, args) => command === "gh" && args[0] === "api" && args[1] === `${repo}/compare/main...aaa1111`,
+      result: { stdout: JSON.stringify({ status: "ahead", ahead_by: 1, behind_by: 0 }) },
+    },
+  );
+  const lab = createLab(gated, exec);
+  const result = await lab.runGrant({
+    grant: "[github feat/thing merge]",
+    pr: 42,
+    headSha: "aaa1111",
+    base: "main",
+    dryRun: true,
+  });
+  assert.equal(result.state, "completed");
+  assert.match(result.message, /dry run: pull request #42 would be merged \(squash\)/);
+});
+
 /* ---------------- result formatting ---------------- */
 
 test("formatResult: refused results report reasons once", () => {

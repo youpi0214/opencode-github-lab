@@ -39,9 +39,20 @@ export interface PlanBoardPort {
   updateItem(id: string, changes: { status?: string; body?: string }): Promise<PlanItem>;
 }
 
-const DRAFT_STATUS = "Draft";
-const BLOCKED_STATUS = "Blocked";
-const RELEASED_STATUS = "Released";
+export const DRAFT_STATUS = "Draft";
+export const BLOCKED_STATUS = "Blocked";
+export const RELEASED_STATUS = "Released";
+
+/**
+ * The status names planning writes to the board, matched against the
+ * board's Status options case-insensitively. The doctor's board
+ * diagnostics check that all three exist.
+ */
+export const PLANNING_STATUSES: readonly string[] = [
+  DRAFT_STATUS,
+  BLOCKED_STATUS,
+  RELEASED_STATUS,
+];
 
 export class Planning {
   readonly #board: PlanBoardPort | null;

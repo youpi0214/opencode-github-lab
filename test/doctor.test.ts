@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 
 import { parseConfig } from "../src/config.ts";
 import {
+  boardChecks,
+  doctorChecks,
   doctorReport,
   parseGitHubRepoUrl,
   repositoryChecks,
@@ -13,6 +15,11 @@ import {
 import { createReader, type CommandExecutor } from "../src/reader.ts";
 
 const CONFIG = parseConfig({ repo: "octocat/hello-world", root: "/srv/project" });
+const BOARD_CONFIG = parseConfig({
+  repo: "octocat/hello-world",
+  root: "/srv/project",
+  board: { projectId: "PROJ_NODE" },
+});
 
 interface RouteResult {
   stdout?: string;
@@ -201,7 +208,119 @@ test("repositoryChecks: empty repository reports the missing default branch", as
   assert.ok(repo?.lines.some((line) => line.includes("not reported")));
 });
 
-/* ---------------- doctorReport aggregation ---------------- */
+/* ---------------- boardChecks ---------------- */
+
+const STATUS_FIELD = {
+  id: "FIELD_STATUS",
+  name: "Status",
+  options: [
+    { id: "OPT_DRAFT", name: "Draft" },
+    { id: "OPT_BLOCKED", name: "Blocked" },
+    { id: "OPT_RELEASED", name: "Released" },
+  ],
+};
+
+function graphqlRoute(result: RouteResult): Route {
+  return {
+    match: (command, args) => command === "gh" && args[0] === "api" && args[1] === "graphql",
+    result,
+  };
+}
+
+function fieldsRoute(nodes: unknown[]): Route {
+  return graphqlRoute({ json: { node: { fields: { nodes } } } });
+}
+
+async function runBoard(config: typeof CONFIG, routes: Route[]) {
+  const results = await runDoctor(boardChecks(config, fakeExecutor(...routes)));
+  return results[0];
+}
+
+test("boardChecks: no board configured skips with a note", async () => {
+  const board = await runBoard(CONFIG, []);
+  assert.equal(board?.status, "skip");
+  assert.ok(board?.lines.some((line) => line.includes("no board.projectId")));
+});
+
+test("boardChecks: reachable board with every planning status passes", async () => {
+  const board = await runBoard(BOARD_CONFIG, [fieldsRoute([STATUS_FIELD])]);
+  assert.equal(board?.status, "pass");
+  assert.ok(board?.lines.some((line) => line.includes("Draft, Blocked, Released")));
+});
+
+test("boardChecks: planning statuses match case-insensitively", async () => {
+  const board = await runBoard(BOARD_CONFIG, [
+    fieldsRoute([
+      {
+        id: "FIELD_STATUS",
+        name: "Status",
+        options: [
+          { id: "A", name: "draft" },
+          { id: "B", name: "BLOCKED" },
+          { id: "C", name: "released" },
+        ],
+      },
+    ]),
+  ]);
+  assert.equal(board?.status, "pass");
+});
+
+test("boardChecks: unreachable board fails with the error detail", async () => {
+  const board = await runBoard(BOARD_CONFIG, [
+    graphqlRoute({ code: 1, stderr: "could not resolve to a ProjectV2" }),
+  ]);
+  assert.equal(board?.status, "fail");
+  assert.ok(board?.lines.some((line) => line.includes("not reachable")));
+  assert.ok(board?.lines.some((line) => line.includes("could not resolve")));
+});
+
+test("boardChecks: board without a Status field fails with UI steps", async () => {
+  const board = await runBoard(BOARD_CONFIG, [
+    fieldsRoute([{ id: "FIELD_PRIORITY", name: "Priority", options: [] }]),
+  ]);
+  assert.equal(board?.status, "fail");
+  assert.ok(board?.lines.some((line) => line.includes('no single-select field named "Status"')));
+  assert.ok(board?.lines.some((line) => line.includes("github.com")));
+});
+
+test("boardChecks: missing options fail and explain why there is no API self-heal", async () => {
+  const board = await runBoard(BOARD_CONFIG, [
+    fieldsRoute([
+      {
+        id: "FIELD_STATUS",
+        name: "Status",
+        options: [
+          { id: "A", name: "Draft" },
+          { id: "B", name: "In progress" },
+        ],
+      },
+    ]),
+  ]);
+  assert.equal(board?.status, "fail");
+  assert.ok(board?.lines.some((line) => line.includes("missing option(s): Blocked, Released")));
+  assert.ok(board?.lines.some((line) => line.includes("available options: Draft, In progress")));
+  assert.ok(board?.lines.some((line) => line.includes("regenerates option ids")));
+});
+
+test("boardChecks: a project id that does not resolve fails as unreachable", async () => {
+  const board = await runBoard(BOARD_CONFIG, [graphqlRoute({ json: { node: null } })]);
+  assert.equal(board?.status, "fail");
+  assert.ok(board?.lines.some((line) => line.includes("does not resolve")));
+});
+
+/* ---------------- doctorChecks registry + report ---------------- */
+
+test("doctorChecks: combines repository checks with the board check", async () => {
+  const reader = createReader(
+    BOARD_CONFIG,
+    fakeExecutor(...PASSING_ROUTES, fieldsRoute([STATUS_FIELD])),
+  );
+  const results = await runDoctor(
+    doctorChecks(BOARD_CONFIG, reader, fakeExecutor(...PASSING_ROUTES, fieldsRoute([STATUS_FIELD]))),
+  );
+  assert.equal(results.length, 4);
+  assert.ok(results.every((result) => result.status === "pass"));
+});
 
 function result(name: string, status: DoctorCheckResult["status"], line: string): DoctorCheckResult {
   return { name, status, lines: [line] };
@@ -214,18 +333,19 @@ test("doctorReport: any failure dominates the verdict", () => {
     result("repository", "pass", "ok"),
   ]);
   assert.equal(report.state, "failed");
-  assert.match(report.message, /1 of 3 checks failed/);
+  assert.match(report.message, /doctor: 2 passed, 1 failed/);
   assert.ok(report.reasons.some((line) => line.includes("[fail] remote: bad")));
 });
 
-test("doctorReport: failures and warnings are both counted", () => {
+test("doctorReport: failures, warnings and skips are all counted", () => {
   const report = doctorReport([
     result("root", "fail", "bad"),
     result("remote", "warn", "hmm"),
     result("repository", "pass", "ok"),
+    result("board", "skip", "not configured"),
   ]);
   assert.equal(report.state, "failed");
-  assert.match(report.message, /1 of 3 checks failed, 1 warning/);
+  assert.match(report.message, /doctor: 1 passed, 1 warning\(s\), 1 skipped, 1 failed/);
 });
 
 test("doctorReport: warnings alone keep the completed state", () => {
@@ -234,12 +354,18 @@ test("doctorReport: warnings alone keep the completed state", () => {
     result("remote", "warn", "hmm"),
   ]);
   assert.equal(report.state, "completed");
-  assert.match(report.message, /all 2 checks passed with 1 warning/);
+  assert.match(report.message, /doctor: 1 passed, 1 warning\(s\)/);
 });
 
 test("doctorReport: a clean run", () => {
   const report = doctorReport([result("root", "pass", "ok"), result("remote", "pass", "ok")]);
   assert.equal(report.state, "completed");
-  assert.equal(report.message, "doctor: all 2 checks passed");
+  assert.equal(report.message, "doctor: 2 passed");
   assert.deepEqual(report.reasons, ["[pass] root: ok", "[pass] remote: ok"]);
+});
+
+test("doctorReport: skips are reported but never fail the report", () => {
+  const report = doctorReport([result("root", "pass", "ok"), result("board", "skip", "none")]);
+  assert.equal(report.state, "completed");
+  assert.equal(report.message, "doctor: 1 passed, 1 skipped");
 });

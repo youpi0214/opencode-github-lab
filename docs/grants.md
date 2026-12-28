@@ -44,10 +44,12 @@ Board setup lives in [Planning board](planning.md).
 `[github doctor]` takes no arguments and mutates nothing. It verifies the
 repository basics — the local root is a git work tree, the configured
 remote exists and resolves to the configured repo, and the repository is
-reachable through `gh` (reporting the default branch) — then prints one
-line per check. Run it after changing the configuration, or whenever an
-operation fails in a way that smells like setup. See
-[Troubleshooting](troubleshooting.md).
+reachable through `gh` (reporting the default branch) — and, when a board
+is configured, that the board resolves and its Status field carries the
+Draft/Blocked/Released options planning needs. No board configured: the
+board check is skipped, not failed. Run it after changing the
+configuration, or whenever an operation fails in a way that smells like
+setup. See [Troubleshooting](troubleshooting.md).
 
 ## Rules that apply to every grant
 

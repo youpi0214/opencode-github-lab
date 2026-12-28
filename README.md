@@ -17,6 +17,32 @@
 - 🩺 **Doctor** — `[github doctor]` is a read-only health check of the whole setup.
 - 🧪 **Dry-run** — action grants take `dryRun: true` to preview without executing.
 
+## Limitations — read this first
+
+**This plugin guards its own path. It does not cage the agent.**
+
+Every guardrail above — the grant grammar, CI gates, the path denylist,
+merge bindings — is enforced on operations that run through the
+`github_lab` tool. The agent still has its own shell tool, and the plugin
+does not control it: an agent that runs `git push` or `gh pr merge`
+directly through the shell bypasses every guardrail described here. The
+plugin cannot prevent that, and does not claim to.
+
+Three things actually close that gap — none of them is this plugin:
+
+1. **GitHub-side protection is the real backstop.** Branch protection
+   with required checks refuses a merge with red gates no matter what the
+   client does. Run the agent against repositories that have it.
+2. **OpenCode permission rules.** OpenCode can deny specific shell
+   commands; blocking `gh`/`git` write patterns there cages the agent's
+   bash tool at the permission layer (see OpenCode's permissions docs).
+3. **Token scope.** The agent acts with whatever `gh` auth is available —
+   keep it scoped as narrowly as the workflow allows.
+
+A shell guard that cages direct `git`/`gh` usage from inside the plugin
+is planned. Until it ships, treat this plugin as the safe sanctioned
+path — not as the only path.
+
 ## Install
 
 You need OpenCode, the [GitHub CLI](https://cli.github.com/) (`gh`, authenticated), and `git`.

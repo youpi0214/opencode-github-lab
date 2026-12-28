@@ -12,24 +12,26 @@
  *   fixes are reported as instructions for the user instead.
  * - Fail closed on ambiguity. A remote that cannot be verified against
  *   the configured repo is a warning, never a silent pass.
- * - Checks are registry entries. Later PRs add board, CI-gate and
- *   merge-mode checks without touching this framework.
+ * - Checks are registry entries (see {@link doctorChecks}); each area
+ *   of the setup contributes its own check group.
  */
 
 import type { LabConfig } from "./config.ts";
+import { PLANNING_STATUSES } from "./planning.ts";
+import { readBoardDiagnostics } from "./board.ts";
 import {
   completed,
   errorMessage,
   failed,
   type OperationResult,
 } from "./operations.ts";
-import type { Reader } from "./reader.ts";
+import type { CommandExecutor, Reader } from "./reader.ts";
 
 /* ------------------------------------------------------------------ */
 /* Framework                                                           */
 /* ------------------------------------------------------------------ */
 
-export type DoctorStatus = "pass" | "warn" | "fail";
+export type DoctorStatus = "pass" | "warn" | "fail" | "skip";
 
 export interface DoctorCheckResult {
   readonly name: string;
@@ -231,27 +233,119 @@ function repositoryCheck(config: LabConfig, reader: Reader): DoctorCheck {
 }
 
 /* ------------------------------------------------------------------ */
+/* Board diagnostics checks                                            */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Board checks: skipped with a note when no board is configured (not a
+ * failure - planning itself refuses without one), otherwise a read-only
+ * probe of reachability, the Status field, and the planning statuses.
+ */
+export function boardChecks(config: LabConfig, exec: CommandExecutor): DoctorCheck[] {
+  const projectId = config.board.projectId.trim();
+  if (projectId === "") {
+    return [
+      {
+        name: "board",
+        async run() {
+          return {
+            name: "board",
+            status: "skip",
+            lines: [
+              "no board.projectId configured; planning commands would refuse; board checks skipped",
+            ],
+          };
+        },
+      },
+    ];
+  }
+  return [
+    {
+      name: "board",
+      async run() {
+        const diagnostics = await readBoardDiagnostics(projectId, exec);
+        if (!diagnostics.reachable) {
+          return {
+            name: "board",
+            status: "fail",
+            lines: [
+              `board ${projectId} is not reachable: ${diagnostics.error ?? "unknown error"}`,
+              "check the board.projectId option and that gh is authenticated",
+            ],
+          };
+        }
+        const field = diagnostics.statusField;
+        if (field === null) {
+          return {
+            name: "board",
+            status: "fail",
+            lines: [
+              'the board has no single-select field named "Status"; planning needs one',
+              "add one on github.com: open the project, then add a single-select field named Status",
+            ],
+          };
+        }
+        const missing = PLANNING_STATUSES.filter(
+          (wanted) =>
+            !field.options.some(
+              (name) => name.trim().toLowerCase() === wanted.toLowerCase(),
+            ),
+        );
+        if (missing.length > 0) {
+          return {
+            name: "board",
+            status: "fail",
+            lines: [
+              `board Status field "${field.name}" is missing option(s): ${missing.join(", ")}`,
+              `available options: ${field.options.join(", ") === "" ? "(none)" : field.options.join(", ")}`,
+              "add the missing options on github.com (project board -> Status field -> options)",
+              "the plugin deliberately does not apply this via API: updating single-select options regenerates option ids and clears every item's stored status value",
+            ],
+          };
+        }
+        return {
+          name: "board",
+          status: "pass",
+          lines: [
+            `board reachable; Status field "${field.name}" carries ${PLANNING_STATUSES.join(", ")} (${field.options.length} option(s) total)`,
+          ],
+        };
+      },
+    },
+  ];
+}
+
+/* ------------------------------------------------------------------ */
+/* Registry                                                            */
+/* ------------------------------------------------------------------ */
+
+/** Every check the doctor runs, in reporting order. */
+export function doctorChecks(
+  config: LabConfig,
+  reader: Reader,
+  exec: CommandExecutor,
+): DoctorCheck[] {
+  return [...repositoryChecks(config, reader), ...boardChecks(config, exec)];
+}
+
+/* ------------------------------------------------------------------ */
 /* Aggregation                                                         */
 /* ------------------------------------------------------------------ */
 
-/** Render check results as one operation result: fail wins, warnings note. */
+/** Render check results as one operation result: any failure fails the report. */
 export function doctorReport(results: readonly DoctorCheckResult[]): OperationResult {
   const fails = results.filter((result) => result.status === "fail");
   const warns = results.filter((result) => result.status === "warn");
+  const skips = results.filter((result) => result.status === "skip");
   const passes = results.filter((result) => result.status === "pass");
   const lines = results.map((result) =>
     `[${result.status}] ${result.name}: ${result.lines.join(" | ")}`,
   );
-  if (fails.length > 0) {
-    return failed(
-      `doctor: ${fails.length} of ${results.length} checks failed` +
-        (warns.length > 0 ? `, ${warns.length} warning(s)` : ""),
-      lines,
-    );
-  }
-  const summary =
-    warns.length > 0
-      ? `doctor: all ${results.length} checks passed with ${warns.length} warning(s)`
-      : `doctor: all ${results.length} checks passed`;
-  return completed(summary, { reasons: lines });
+  const parts: string[] = [];
+  if (passes.length > 0) parts.push(`${passes.length} passed`);
+  if (warns.length > 0) parts.push(`${warns.length} warning(s)`);
+  if (skips.length > 0) parts.push(`${skips.length} skipped`);
+  if (fails.length > 0) parts.push(`${fails.length} failed`);
+  const message = `doctor: ${parts.join(", ")}`;
+  return fails.length > 0 ? failed(message, lines) : completed(message, { reasons: lines });
 }

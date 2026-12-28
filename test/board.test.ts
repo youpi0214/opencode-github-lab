@@ -2,7 +2,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { parseConfig } from "../src/config.ts";
-import { BoardError, ProjectBoard, createBoard } from "../src/board.ts";
+import {
+  BoardError,
+  ProjectBoard,
+  createBoard,
+  readBoardDiagnostics,
+} from "../src/board.ts";
 import type { CommandExecutor } from "../src/reader.ts";
 
 const PROJECT = "PROJ_NODE";
@@ -338,6 +343,45 @@ test("a response carrying errors is refused", async () => {
 test("unparsable gh output is refused", async () => {
   const scripted = scriptedGh(() => ({ stdout: "not json" }));
   await assert.rejects(() => boardWith(scripted).listItems(), /not valid JSON/);
+});
+
+/* ---------------- readBoardDiagnostics (doctor) ---------------- */
+
+test("readBoardDiagnostics: a healthy board reports the Status field and options", async () => {
+  const scripted = scriptedGh(() => fieldsResponse());
+  const diagnostics = await readBoardDiagnostics(PROJECT, scripted.exec);
+  assert.equal(diagnostics.projectId, PROJECT);
+  assert.equal(diagnostics.reachable, true);
+  assert.equal(diagnostics.error, null);
+  assert.deepEqual(diagnostics.statusField, {
+    name: "Status",
+    options: ["Draft", "Blocked", "Released"],
+  });
+});
+
+test("readBoardDiagnostics: a gh failure is reported, never thrown", async () => {
+  const scripted = scriptedGh(() => ({ code: 1, stderr: "auth required" }));
+  const diagnostics = await readBoardDiagnostics(PROJECT, scripted.exec);
+  assert.equal(diagnostics.reachable, false);
+  assert.equal(diagnostics.statusField, null);
+  assert.match(diagnostics.error ?? "", /auth required/);
+});
+
+test("readBoardDiagnostics: an unresolvable project id is unreachable", async () => {
+  const scripted = scriptedGh(() => ({ json: { node: null } }));
+  const diagnostics = await readBoardDiagnostics(PROJECT, scripted.exec);
+  assert.equal(diagnostics.reachable, false);
+  assert.match(diagnostics.error ?? "", /does not resolve/);
+});
+
+test("readBoardDiagnostics: a board without a Status field reports null", async () => {
+  const scripted = scriptedGh(() =>
+    fieldsResponse([{ id: "FIELD_PRIORITY", name: "Priority", options: [] }]),
+  );
+  const diagnostics = await readBoardDiagnostics(PROJECT, scripted.exec);
+  assert.equal(diagnostics.reachable, true);
+  assert.equal(diagnostics.statusField, null);
+  assert.equal(diagnostics.error, null);
 });
 
 /* ---------------- wiring ---------------- */

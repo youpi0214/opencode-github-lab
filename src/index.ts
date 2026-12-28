@@ -23,7 +23,7 @@ import { Plugin } from "@opencode/plugin";
 
 import { createBoard } from "./board.ts";
 import { ConfigError, parseConfig, type LabConfig } from "./config.ts";
-import { doctorReport, repositoryChecks, runDoctor } from "./doctor.ts";
+import { doctorChecks, doctorReport, runDoctor } from "./doctor.ts";
 import { parseGrantLine, validateIntent, type GrantBinding } from "./policy.ts";
 import {
   Operations,
@@ -169,7 +169,7 @@ export function createLab(
     const intentIssues = validateIntent(intent);
     if (intentIssues.length > 0) return refused(intentIssues);
     if (intent.kind === "doctor") {
-      return doctorReport(await runDoctor(repositoryChecks(config, reader)));
+      return doctorReport(await runDoctor(doctorChecks(config, reader, exec)));
     }
     if (intent.kind === "plan") {
       if (intent.planCommand === null) {

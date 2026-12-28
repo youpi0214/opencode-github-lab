@@ -207,6 +207,115 @@ interface StatusField {
   readonly options: readonly { readonly name: string; readonly id: string }[];
 }
 
+/* ------------------------------------------------------------------ */
+/* GraphQL runner                                                      */
+/* ------------------------------------------------------------------ */
+
+/** Run one GraphQL document through `gh api graphql`, failing closed. */
+async function runGhGraphql(
+  exec: CommandExecutor,
+  document: string,
+  variables: Record<string, string>,
+): Promise<Json> {
+  const args: string[] = ["api", "graphql", "-f", `query=${document}`];
+  for (const [key, value] of Object.entries(variables)) {
+    args.push("-f", `${key}=${value}`);
+  }
+  const result = await exec("gh", args);
+  if (result.code !== 0) {
+    const detail = result.stderr.trim();
+    throw new BoardError(
+      detail === ""
+        ? `gh api graphql exited with code ${result.code}`
+        : `gh api graphql failed: ${detail}`,
+    );
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(result.stdout);
+  } catch {
+    throw new BoardError("gh api graphql returned output that is not valid JSON");
+  }
+  const obj = asObject(parsed);
+  if (obj === null) {
+    throw new BoardError("gh api graphql returned an unexpected response shape");
+  }
+  const errors = asArray(obj.errors);
+  if (errors !== null && errors.length > 0) {
+    const first = asObject(errors[0]);
+    const message = first === null ? null : asString(first.message);
+    throw new BoardError(
+      `github graphql error: ${message ?? "the response carried an unreported error"}`,
+    );
+  }
+  return obj;
+}
+
+/* ------------------------------------------------------------------ */
+/* Read-only diagnostics (doctor)                                      */
+/* ------------------------------------------------------------------ */
+
+export interface BoardDiagnostics {
+  readonly projectId: string;
+  /** True when the project node resolved and answered the fields query. */
+  readonly reachable: boolean;
+  /** The single-select Status field, when the board defines one. */
+  readonly statusField: {
+    readonly name: string;
+    readonly options: readonly string[];
+  } | null;
+  /** Failure detail when the board could not be read; null otherwise. */
+  readonly error: string | null;
+}
+
+/**
+ * Read-only board probe for the doctor check: does the project resolve,
+ * does it carry a single-select Status field, and which options does
+ * that field hold? Never mutates anything, and deliberately does not
+ * "fix" missing fields or options: API-side option updates regenerate
+ * option ids and clear every item's stored value.
+ */
+export async function readBoardDiagnostics(
+  projectId: string,
+  exec: CommandExecutor,
+): Promise<BoardDiagnostics> {
+  let data: Json;
+  try {
+    data = await runGhGraphql(exec, FIELDS_QUERY, { projectId });
+  } catch (error) {
+    return {
+      projectId,
+      reachable: false,
+      statusField: null,
+      error: error instanceof Error ? error.message : String(error),
+    };
+  }
+  const project = asObject(pickPath(data, "node"));
+  if (project === null) {
+    return {
+      projectId,
+      reachable: false,
+      statusField: null,
+      error: "the project id does not resolve to a GitHub Projects project",
+    };
+  }
+  const nodes = asArray(pickPath(project, "fields", "nodes")) ?? [];
+  for (const node of nodes) {
+    const obj = asObject(node);
+    if (obj === null) continue;
+    const name = asString(obj.name);
+    if (name === null || name.trim().toLowerCase() !== STATUS_FIELD_NAME) continue;
+    const options: string[] = [];
+    for (const option of asArray(obj.options) ?? []) {
+      const optionObj = asObject(option);
+      const optionName = optionObj === null ? null : asString(optionObj.name);
+      if (optionName !== null) options.push(optionName);
+    }
+    return { projectId, reachable: true, statusField: { name, options }, error: null };
+  }
+  return { projectId, reachable: true, statusField: null, error: null };
+}
+
 export class ProjectBoard implements PlanBoardPort {
   readonly #exec: CommandExecutor;
   readonly #projectId: string;
@@ -349,38 +458,7 @@ export class ProjectBoard implements PlanBoardPort {
   /* ---------------------------------------------------------------- */
 
   async #run(document: string, variables: Record<string, string>): Promise<Json> {
-    const args: string[] = ["api", "graphql", "-f", `query=${document}`];
-    for (const [key, value] of Object.entries(variables)) {
-      args.push("-f", `${key}=${value}`);
-    }
-    const result = await this.#exec("gh", args);
-    if (result.code !== 0) {
-      const detail = result.stderr.trim();
-      throw new BoardError(
-        detail === ""
-          ? `gh api graphql exited with code ${result.code}`
-          : `gh api graphql failed: ${detail}`,
-      );
-    }
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(result.stdout);
-    } catch {
-      throw new BoardError("gh api graphql returned output that is not valid JSON");
-    }
-    const obj = asObject(parsed);
-    if (obj === null) {
-      throw new BoardError("gh api graphql returned an unexpected response shape");
-    }
-    const errors = asArray(obj.errors);
-    if (errors !== null && errors.length > 0) {
-      const first = asObject(errors[0]);
-      const message = first === null ? null : asString(first.message);
-      throw new BoardError(
-        `github graphql error: ${message ?? "the response carried an unreported error"}`,
-      );
-    }
-    return obj;
+    return runGhGraphql(this.#exec, document, variables);
   }
 
   #requireProject(data: Json): Json {

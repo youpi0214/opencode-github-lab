@@ -96,8 +96,9 @@ test("runGrant: [github doctor] runs the read-only health checks", async () => {
   );
   const result = await labWith(exec).runGrant({ grant: "[github doctor]" });
   assert.equal(result.state, "completed");
-  assert.match(result.message, /doctor: all 3 checks passed/);
+  assert.match(result.message, /doctor: 3 passed, 1 skipped/);
   assert.ok(result.reasons.some((line) => line.includes("[pass] remote")));
+  assert.ok(result.reasons.some((line) => line.includes("[skip] board")));
 });
 
 test("runGrant: doctor reports failures through the failed state", async () => {
@@ -111,7 +112,7 @@ test("runGrant: doctor reports failures through the failed state", async () => {
   );
   const result = await labWith(exec).runGrant({ grant: "[github doctor]" });
   assert.equal(result.state, "failed");
-  assert.match(result.message, /doctor: 1 of 3 checks failed/);
+  assert.match(result.message, /doctor: 2 passed, 1 skipped, 1 failed/);
   assert.ok(result.reasons.some((line) => line.includes("[fail] root")));
 });
 

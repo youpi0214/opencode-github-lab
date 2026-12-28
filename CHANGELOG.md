@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.3.0](https://github.com/youpi0214/opencode-github-lab/compare/opencode-github-lab-v0.2.0...opencode-github-lab-v0.3.0) (2026-12-28)
+
+
+### Features
+
+* add [github doctor] health check for repository basics ([#14](https://github.com/youpi0214/opencode-github-lab/issues/14)) ([3686bbf](https://github.com/youpi0214/opencode-github-lab/commit/3686bbfc38ce229d5ae6c745434263814783a60d))
+* add board diagnostics to [github doctor] ([#16](https://github.com/youpi0214/opencode-github-lab/issues/16)) ([01fead5](https://github.com/youpi0214/opencode-github-lab/commit/01fead52f743bfb1e946e138bcd095223d6a5f55))
+* doctor CI gate discovery and typo guard ([#17](https://github.com/youpi0214/opencode-github-lab/issues/17)) ([035bf2c](https://github.com/youpi0214/opencode-github-lab/commit/035bf2c64f1e5e80cb36411933395158ab53b27f))
+* doctor merge-mode reality check ([#18](https://github.com/youpi0214/opencode-github-lab/issues/18)) ([4f6b03d](https://github.com/youpi0214/opencode-github-lab/commit/4f6b03d2a60efaae02f19db7da2520616afce298))
+* dry-run for commit, push and pr grants ([#20](https://github.com/youpi0214/opencode-github-lab/issues/20)) ([e88eeda](https://github.com/youpi0214/opencode-github-lab/commit/e88eeda2a9d934b843064ca33b599f4b0200ddb4))
+* dry-run for merge grants ([#19](https://github.com/youpi0214/opencode-github-lab/issues/19)) ([4e4e9e0](https://github.com/youpi0214/opencode-github-lab/commit/4e4e9e07ebd4fdc258b9597b6aa8059e9255c900))
+
 ## [0.2.0](https://github.com/youpi0214/opencode-github-lab/compare/opencode-github-lab-v0.1.0...opencode-github-lab-v0.2.0) (2026-12-25)
 
 

@@ -23,6 +23,11 @@ repository; the bounds themselves are hardcoded, so configuration can shorten
 a grant lifetime but never extend it past 24 hours or shorten it below one
 minute.
 
+Gate names match **exactly**. When you are not sure about the exact check
+names, run `[github doctor]`: it lists the check names the repository
+actually produces and flags required gates it has not observed recently
+(see [Troubleshooting](troubleshooting.md)).
+
 ## Reference files
 
 - A fully annotated example: [github-lab.example.json](../github-lab.example.json)

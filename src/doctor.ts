@@ -316,6 +316,119 @@ export function boardChecks(config: LabConfig, exec: CommandExecutor): DoctorChe
 }
 
 /* ------------------------------------------------------------------ */
+/* CI gate discovery + typo guard                                      */
+/* ------------------------------------------------------------------ */
+
+const RECENT_PR_LIMIT = 5;
+
+interface RawPrListEntry {
+  number?: number;
+  head?: { sha?: string };
+}
+
+/**
+ * The CI-gates check: discovers the check names the repository actually
+ * produces (default branch plus recent PR heads) and guards the
+ * configured gate lists against them. Gates match by exact name, so a
+ * typo'd required gate never reports and merges would wait on it
+ * forever - the warning surfaces that before the first merge does.
+ */
+export function ciChecks(config: LabConfig, reader: Reader): DoctorCheck[] {
+  return [
+    {
+      name: "ci",
+      async run() {
+        const lines: string[] = [];
+        let defaultBranch: string;
+        try {
+          const repo = await reader.ghJson<{ default_branch?: string }>([
+            "api",
+            `repos/${config.repo}`,
+          ]);
+          defaultBranch = repo.default_branch ?? "";
+        } catch (error) {
+          return {
+            name: "ci",
+            status: "fail",
+            lines: [
+              `cannot read repository settings: ${errorMessage(error)}`,
+              "check 'gh auth status' and the 'repo' option",
+            ],
+          };
+        }
+        if (defaultBranch === "") {
+          return {
+            name: "ci",
+            status: "fail",
+            lines: ["the repository response did not report a default branch"],
+          };
+        }
+        lines.push(`default branch: ${defaultBranch}`);
+
+        const observed = new Set<string>();
+        try {
+          for (const check of await reader.readChecks(defaultBranch)) {
+            observed.add(check.name);
+          }
+        } catch (error) {
+          return {
+            name: "ci",
+            status: "fail",
+            lines: [`cannot read checks on ${defaultBranch}: ${errorMessage(error)}`],
+          };
+        }
+
+        let sampled = 0;
+        try {
+          const pulls = await reader.ghJson<RawPrListEntry[]>([
+            "api",
+            `repos/${config.repo}/pulls?state=all&per_page=${RECENT_PR_LIMIT}&sort=updated&direction=desc`,
+          ]);
+          for (const pull of pulls) {
+            const sha = pull.head?.sha;
+            if (sha === undefined || sha === "") continue;
+            try {
+              for (const check of await reader.readChecks(sha)) observed.add(check.name);
+              sampled += 1;
+            } catch {
+              // A PR whose checks are unreadable is skipped, not fatal.
+            }
+          }
+        } catch {
+          lines.push("recent-PR listing unreadable; discovery used the default branch only");
+        }
+        if (sampled > 0) lines.push(`recent PR heads sampled: ${sampled}`);
+
+        const names = [...observed].sort();
+        lines.push(
+          names.length === 0
+            ? "no checks observed recently"
+            : `observed check names: ${names.join(", ")}`,
+        );
+
+        const warns: string[] = [];
+        if (config.ci.required.length === 0) {
+          warns.push(
+            "ci.required is empty; merges are refused without mandatory gates (hardcoded policy)",
+          );
+        } else {
+          const unobserved = config.ci.required.filter((gate) => !observed.has(gate));
+          if (unobserved.length > 0) {
+            warns.push(
+              `ci.required gate(s) not observed recently: ${unobserved.join(", ")} - gates match by exact name; a typo'd gate never reports and merges would wait on it forever`,
+            );
+          }
+        }
+        if (warns.length > 0) {
+          return { name: "ci", status: "warn", lines: [...lines, ...warns] };
+        }
+        return { name: "ci", status: "pass", lines };
+      },
+    },
+  ];
+}
+
+/* ------------------------------------------------------------------ */
 /* Registry                                                            */
 /* ------------------------------------------------------------------ */
 
@@ -325,7 +438,11 @@ export function doctorChecks(
   reader: Reader,
   exec: CommandExecutor,
 ): DoctorCheck[] {
-  return [...repositoryChecks(config, reader), ...boardChecks(config, exec)];
+  return [
+    ...repositoryChecks(config, reader),
+    ...boardChecks(config, exec),
+    ...ciChecks(config, reader),
+  ];
 }
 
 /* ------------------------------------------------------------------ */

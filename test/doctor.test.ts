@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { parseConfig } from "../src/config.ts";
 import {
   boardChecks,
+  ciChecks,
   doctorChecks,
   doctorReport,
   parseGitHubRepoUrl,
@@ -308,17 +309,156 @@ test("boardChecks: a project id that does not resolve fails as unreachable", asy
   assert.ok(board?.lines.some((line) => line.includes("does not resolve")));
 });
 
+/* ---------------- ciChecks ---------------- */
+
+const REPO_API = "repos/octocat/hello-world";
+const PULLS_API = `${REPO_API}/pulls?state=all&per_page=5&sort=updated&direction=desc`;
+
+const CI_CONFIG = parseConfig({
+  repo: "octocat/hello-world",
+  root: "/srv/project",
+  ci: { required: ["test", "lint"], skippable: ["docs"] },
+});
+
+function checksFor(ref: string, names: string[] | null): Route[] {
+  const encoded = encodeURIComponent(ref);
+  const runs =
+    names === null
+      ? { code: 1, stderr: "checks unreadable" }
+      : {
+          json: {
+            check_runs: names.map((name) => ({
+              name,
+              status: "completed",
+              conclusion: "success",
+            })),
+          },
+        };
+  const statuses =
+    names === null ? { code: 1, stderr: "statuses unreadable" } : { json: { statuses: [] } };
+  return [
+    ghApi(`${REPO_API}/commits/${encoded}/check-runs`, runs),
+    ghApi(`${REPO_API}/commits/${encoded}/status`, statuses),
+  ];
+}
+
+function pullsRoute(entries: unknown[] | null): Route {
+  return ghApi(PULLS_API, entries === null ? { code: 1, stderr: "pulls unreadable" } : { json: entries });
+}
+
+function repoRoute(branch: string | null): Route {
+  return ghApi(REPO_API, branch === null ? { code: 1, stderr: "repo unreadable" } : { json: { default_branch: branch } });
+}
+
+async function runCi(config: typeof CONFIG, routes: Route[]) {
+  const reader = createReader(config, fakeExecutor(...routes));
+  const results = await runDoctor(ciChecks(config, reader));
+  return results[0];
+}
+
+test("ci: every required gate observed passes and lists the names", async () => {
+  const ci = await runCi(CI_CONFIG, [
+    repoRoute("main"),
+    pullsRoute([{ number: 7, head: { sha: "aaa111" } }]),
+    ...checksFor("main", ["test", "lint", "deploy"]),
+    ...checksFor("aaa111", ["test"]),
+  ]);
+  assert.equal(ci?.status, "pass");
+  assert.ok(ci?.lines.some((line) => line.includes("default branch: main")));
+  assert.ok(ci?.lines.some((line) => line.includes("recent PR heads sampled: 1")));
+  assert.ok(ci?.lines.some((line) => line.includes("observed check names: deploy, lint, test")));
+});
+
+test("ci: a required gate never observed warns about exact-name matching", async () => {
+  const ci = await runCi(CI_CONFIG, [
+    repoRoute("main"),
+    pullsRoute([]),
+    ...checksFor("main", ["test", "lin"]),
+  ]);
+  assert.equal(ci?.status, "warn");
+  assert.ok(ci?.lines.some((line) => line.includes("not observed recently: lint")));
+  assert.ok(ci?.lines.some((line) => line.includes("exact name")));
+});
+
+test("ci: empty ci.required warns that merges would be refused", async () => {
+  const ci = await runCi(CONFIG, [repoRoute("main"), pullsRoute([]), ...checksFor("main", [])]);
+  assert.equal(ci?.status, "warn");
+  assert.ok(ci?.lines.some((line) => line.includes("ci.required is empty")));
+  assert.ok(ci?.lines.some((line) => line.includes("no checks observed recently")));
+});
+
+test("ci: unreadable repository settings fail the check", async () => {
+  const ci = await runCi(CI_CONFIG, [repoRoute(null)]);
+  assert.equal(ci?.status, "fail");
+  assert.ok(ci?.lines.some((line) => line.includes("cannot read repository settings")));
+});
+
+test("ci: a repository response without a default branch fails", async () => {
+  const ci = await runCi(CI_CONFIG, [ghApi(REPO_API, { json: {} })]);
+  assert.equal(ci?.status, "fail");
+  assert.ok(ci?.lines.some((line) => line.includes("did not report a default branch")));
+});
+
+test("ci: unreadable checks on the default branch fail the check", async () => {
+  const ci = await runCi(CI_CONFIG, [repoRoute("main"), ...checksFor("main", null)]);
+  assert.equal(ci?.status, "fail");
+  assert.ok(ci?.lines.some((line) => line.includes("cannot read checks on main")));
+});
+
+test("ci: an unreadable recent-PR listing is noted, not fatal", async () => {
+  const ci = await runCi(CI_CONFIG, [
+    repoRoute("main"),
+    pullsRoute(null),
+    ...checksFor("main", ["test", "lint"]),
+  ]);
+  assert.equal(ci?.status, "pass");
+  assert.ok(ci?.lines.some((line) => line.includes("recent-PR listing unreadable")));
+});
+
+test("ci: an unreadable PR head is skipped without failing the check", async () => {
+  const ci = await runCi(CI_CONFIG, [
+    repoRoute("main"),
+    pullsRoute([
+      { number: 7, head: { sha: "aaa111" } },
+      { number: 8, head: { sha: "bbb222" } },
+    ]),
+    ...checksFor("main", ["test", "lint"]),
+    ...checksFor("aaa111", ["test"]),
+    ...checksFor("bbb222", null),
+  ]);
+  assert.equal(ci?.status, "pass");
+  assert.ok(ci?.lines.some((line) => line.includes("recent PR heads sampled: 1")));
+});
+
+test("ci: a gate observed only on a recent PR head counts as observed", async () => {
+  const ci = await runCi(CI_CONFIG, [
+    repoRoute("main"),
+    pullsRoute([{ number: 9, head: { sha: "ccc333" } }]),
+    ...checksFor("main", ["lint"]),
+    ...checksFor("ccc333", ["test"]),
+  ]);
+  assert.equal(ci?.status, "pass");
+});
+
 /* ---------------- doctorChecks registry + report ---------------- */
 
-test("doctorChecks: combines repository checks with the board check", async () => {
-  const reader = createReader(
-    BOARD_CONFIG,
-    fakeExecutor(...PASSING_ROUTES, fieldsRoute([STATUS_FIELD])),
-  );
+test("doctorChecks: combines every check group", async () => {
+  const integrationConfig = parseConfig({
+    repo: "octocat/hello-world",
+    root: "/srv/project",
+    board: { projectId: "PROJ_NODE" },
+    ci: { required: ["test"] },
+  });
+  const routes = [
+    ...PASSING_ROUTES,
+    fieldsRoute([STATUS_FIELD]),
+    pullsRoute([]),
+    ...checksFor("main", ["test"]),
+  ];
   const results = await runDoctor(
-    doctorChecks(BOARD_CONFIG, reader, fakeExecutor(...PASSING_ROUTES, fieldsRoute([STATUS_FIELD]))),
+    doctorChecks(integrationConfig, createReader(integrationConfig, fakeExecutor(...routes)), fakeExecutor(...routes)),
   );
-  assert.equal(results.length, 4);
+  assert.equal(results.length, 5);
   assert.ok(results.every((result) => result.status === "pass"));
 });
 

@@ -12,6 +12,9 @@
  *   operations or planning layer. Nothing executes without a grant.
  * - merge bindings are built at call time from the trusted config and
  *   clock, never from caller-supplied values.
+ * - when the opt-in `shellGuard` option is on, the bash tool is wrapped so
+ *   mutating git/gh commands run directly through the shell are refused
+ *   with a pointer to the grant syntax (src/shellguard.ts).
  *
  * The tool's input is validated by hand (the same fail-closed posture as
  * the config module) before any grant is parsed.
@@ -32,6 +35,7 @@ import {
 } from "./operations.ts";
 import { Planning } from "./planning.ts";
 import { createReader, spawnExecutor, type CommandExecutor } from "./reader.ts";
+import { applyShellGuard } from "./shellguard.ts";
 
 /* ------------------------------------------------------------------ */
 /* Tool input                                                           */
@@ -329,8 +333,19 @@ export default Plugin.define({
         },
       });
     });
+    // The shell guard is a separate transform so its failure mode (the bash
+    // tool missing) is loud and isolated from the github_lab registration.
+    // The plugin's own git/gh calls run through its internal executor, never
+    // through the bash tool, so the guard cannot block the sanctioned path.
+    let guardRegistration: { dispose: () => Promise<void> } | undefined;
+    if (config.shellGuard === true) {
+      guardRegistration = await ctx.tool.transform((editor) => {
+        applyShellGuard(editor);
+      });
+    }
     return async () => {
       await registration.dispose();
+      if (guardRegistration !== undefined) await guardRegistration.dispose();
     };
   },
 });

@@ -84,6 +84,11 @@
       "maximum": 86400000,
       "default": 7200000,
       "description": "Lifetime of a single prompt grant, in milliseconds. Hard-bounded to 1 minute through 24 hours."
+    },
+    "shellGuard": {
+      "type": "boolean",
+      "default": false,
+      "description": "Opt-in cage over the agent's shell tool: mutating git/gh commands run directly through bash are refused with a pointer to the grant syntax; read-only commands are unaffected. Defense in depth over command-line matching, not an absolute boundary - the real backstop is GitHub-side branch protection and token scopes."
     }
   }
 }

@@ -308,6 +308,7 @@ test("createReader: builds from validated config", () => {
     agent: "build",
     model: "",
     grantTtlMs: 7_200_000,
+    shellGuard: false,
   };
   const reader = createReader(config, fakeExecutor());
   assert.equal(reader.repo, REPO);

@@ -35,8 +35,22 @@ Planning talks to the configured Projects board. Without `board.projectId`,
 every planning command refuses with a clear reason — never a silent no-op.
 Board setup lives in [Planning board](planning.md).
 
+## Health-check grants
+
+```
+[github doctor]                      # read-only health check of the setup
+```
+
+`[github doctor]` takes no arguments and mutates nothing. It verifies the
+repository basics — the local root is a git work tree, the configured
+remote exists and resolves to the configured repo, and the repository is
+reachable through `gh` (reporting the default branch) — then prints one
+line per check. Run it after changing the configuration, or whenever an
+operation fails in a way that smells like setup. See
+[Troubleshooting](troubleshooting.md).
+
 ## Rules that apply to every grant
 
-- **Exact grammar.** A line must match `[github <branch> <action>]` or `[github plan <command> ...]` exactly; anything else is refused as "not a github-lab grant line".
+- **Exact grammar.** A line must match `[github <branch> <action>]`, `[github plan <command> ...]`, or `[github doctor]` exactly; anything else is refused as "not a github-lab grant line".
 - **No escalation.** Each action needs its own grant: `commit` ⊄ `push` ⊄ `pr` ⊄ `merge`. See [Safety model](safety.md).
 - **Bounded lifetime.** A grant stops being actionable after `grantTtlMs` ([Configuration](configuration.md)); the lifetime bounds themselves are hardcoded.

@@ -82,6 +82,37 @@ test("runGrant: refuses a line that is not a grant", async () => {
   const result = await labWith(fakeExec()).runGrant({ grant: "please merge it" });
   assert.equal(result.state, "refused");
   assert.match(result.message, /is not a github-lab grant line/);
+  assert.match(result.message, /\[github doctor\]/);
+});
+
+test("runGrant: [github doctor] runs the read-only health checks", async () => {
+  const exec = fakeExec(
+    gitRoute("rev-parse --is-inside-work-tree", { stdout: "true\n" }),
+    gitRoute("remote get-url origin", { stdout: "https://github.com/octocat/hello-world.git\n" }),
+    {
+      match: (command, args) => command === "gh" && args[0] === "api" && args[1] === "repos/octocat/hello-world",
+      result: { stdout: JSON.stringify({ default_branch: "main" }) },
+    },
+  );
+  const result = await labWith(exec).runGrant({ grant: "[github doctor]" });
+  assert.equal(result.state, "completed");
+  assert.match(result.message, /doctor: all 3 checks passed/);
+  assert.ok(result.reasons.some((line) => line.includes("[pass] remote")));
+});
+
+test("runGrant: doctor reports failures through the failed state", async () => {
+  const exec = fakeExec(
+    gitRoute("rev-parse --is-inside-work-tree", { code: 128, stderr: "fatal: not a git repository" }),
+    gitRoute("remote get-url origin", { stdout: "https://github.com/octocat/hello-world.git\n" }),
+    {
+      match: (command, args) => command === "gh" && args[0] === "api" && args[1] === "repos/octocat/hello-world",
+      result: { stdout: JSON.stringify({ default_branch: "main" }) },
+    },
+  );
+  const result = await labWith(exec).runGrant({ grant: "[github doctor]" });
+  assert.equal(result.state, "failed");
+  assert.match(result.message, /doctor: 1 of 3 checks failed/);
+  assert.ok(result.reasons.some((line) => line.includes("[fail] root")));
 });
 
 test("runGrant: refuses a branch that breaks the naming policy", async () => {

@@ -50,7 +50,7 @@ export const BRANCH_PATTERN = /^(feat|fix|docs|test|refactor|ci)\/[a-z0-9][a-z0-
 
 /** What one prompt line granted, before any context binding. */
 export interface GrantIntent {
-  readonly kind: "action" | "plan";
+  readonly kind: "action" | "plan" | "doctor";
   readonly action: LabAction | null;
   readonly branch: string | null;
   readonly planCommand: PlanCommand | null;
@@ -70,6 +70,7 @@ function asLabAction(value: string): LabAction | null {
  * Grammar:
  * - `[github <branch> <action>]` with action in commit|push|pr|merge
  * - `[github plan <command> ...]` with command in status|target|draft|block|release
+ * - `[github doctor]` exactly, with no arguments
  *
  * @returns the intent, or `null` when the line is not a grant at all.
  */
@@ -92,6 +93,11 @@ export function parseGrantLine(line: string): GrantIntent | null {
       planCommand: command as PlanCommand,
       rest: tokens.slice(2).join(" "),
     };
+  }
+
+  // Health-check grammar is exactly: [github doctor]
+  if (head === "doctor" && tokens.length === 1) {
+    return { kind: "doctor", action: null, branch: null, planCommand: null, rest: "" };
   }
 
   // Action grammar is exactly: [github <branch> <action>]
@@ -122,9 +128,10 @@ export function validateIntent(intent: GrantIntent): string[] {
     if (intent.action === null) {
       reasons.push("action grant is missing an action");
     }
-  } else if (intent.planCommand === null) {
+  } else if (intent.kind === "plan" && intent.planCommand === null) {
     reasons.push("plan grant is missing a plan command");
   }
+  // A doctor grant carries no context to validate: it is read-only.
   return reasons;
 }
 

@@ -7,6 +7,7 @@ import {
   ciChecks,
   doctorChecks,
   doctorReport,
+  mergeChecks,
   parseGitHubRepoUrl,
   repositoryChecks,
   runDoctor,
@@ -440,6 +441,94 @@ test("ci: a gate observed only on a recent PR head counts as observed", async ()
   assert.equal(ci?.status, "pass");
 });
 
+/* ---------------- mergeChecks ---------------- */
+
+const MERGE_AUTO_CONFIG = parseConfig({
+  repo: "octocat/hello-world",
+  root: "/srv/project",
+  ci: { required: ["test"] },
+  merge: { mode: "auto" },
+});
+
+const AUTO_NO_GATES_CONFIG = parseConfig({
+  repo: "octocat/hello-world",
+  root: "/srv/project",
+  merge: { mode: "auto" },
+});
+
+/**
+ * Arm-evidence routes for auto mode: repo settings (default branch plus
+ * the allow_auto_merge flag), an empty ruleset list (forcing the classic
+ * protection fallback), and classic branch protection carrying the
+ * given contexts.
+ */
+function autoRoutes(allowAutoMerge: boolean, contexts: string[], branch = "main"): Route[] {
+  return [
+    ghApi(REPO_API, { json: { default_branch: branch, allow_auto_merge: allowAutoMerge } }),
+    ghApi(`${REPO_API}/rulesets`, { json: [] }),
+    ghApi(`${REPO_API}/branches/${branch}/protection`, {
+      json: { required_status_checks: { contexts } },
+    }),
+  ];
+}
+
+async function runMerge(config: typeof CONFIG, routes: Route[]) {
+  const reader = createReader(config, fakeExecutor(...routes));
+  const results = await runDoctor(mergeChecks(config, reader));
+  return results[0];
+}
+
+test("merge: manual mode passes without touching the network", async () => {
+  const merge = await runMerge(CONFIG, []);
+  assert.equal(merge?.status, "pass");
+  assert.ok(merge?.lines.some((line) => line.includes("nothing is armed")));
+});
+
+test("merge: auto mode with viable arming passes", async () => {
+  const merge = await runMerge(MERGE_AUTO_CONFIG, autoRoutes(true, ["test"]));
+  assert.equal(merge?.status, "pass");
+  assert.ok(merge?.lines.some((line) => line.includes("base branch: main")));
+  assert.ok(merge?.lines.some((line) => line.includes("protection covers all 1 mandatory gate(s)")));
+});
+
+test("merge: auto mode fails when the repository disallows auto-merge", async () => {
+  const merge = await runMerge(MERGE_AUTO_CONFIG, autoRoutes(false, ["test"]));
+  assert.equal(merge?.status, "fail");
+  assert.ok(merge?.lines.some((line) => line.includes("does not allow auto-merge")));
+});
+
+test("merge: auto mode fails when protection misses a mandatory gate", async () => {
+  const merge = await runMerge(MERGE_AUTO_CONFIG, autoRoutes(true, ["lint"]));
+  assert.equal(merge?.status, "fail");
+  assert.ok(merge?.lines.some((line) => line.includes("does not cover mandatory gate(s): test")));
+});
+
+test("merge: auto mode with empty ci.required fails before probing protection", async () => {
+  const merge = await runMerge(AUTO_NO_GATES_CONFIG, [
+    ghApi(REPO_API, { json: { default_branch: "main", allow_auto_merge: true } }),
+  ]);
+  assert.equal(merge?.status, "fail");
+  assert.ok(merge?.lines.some((line) => line.includes("ci.required is empty")));
+});
+
+test("merge: an unreadable repository fails the check", async () => {
+  const merge = await runMerge(MERGE_AUTO_CONFIG, [
+    ghApi(REPO_API, { code: 1, stderr: "repo unreadable" }),
+  ]);
+  assert.equal(merge?.status, "fail");
+  assert.ok(merge?.lines.some((line) => line.includes("cannot read repository settings")));
+});
+
+test("merge: unreadable protection fails with a readable-contexts hint", async () => {
+  const merge = await runMerge(MERGE_AUTO_CONFIG, [
+    ghApi(REPO_API, { json: { default_branch: "main", allow_auto_merge: true } }),
+    ghApi(`${REPO_API}/rulesets`, { json: [] }),
+    ghApi(`${REPO_API}/branches/main/protection`, { code: 1, stderr: "protection unreadable" }),
+  ]);
+  assert.equal(merge?.status, "fail");
+  assert.ok(merge?.lines.some((line) => line.includes("no protection contexts were readable")));
+});
+
 /* ---------------- doctorChecks registry + report ---------------- */
 
 test("doctorChecks: combines every check group", async () => {
@@ -458,7 +547,7 @@ test("doctorChecks: combines every check group", async () => {
   const results = await runDoctor(
     doctorChecks(integrationConfig, createReader(integrationConfig, fakeExecutor(...routes)), fakeExecutor(...routes)),
   );
-  assert.equal(results.length, 5);
+  assert.equal(results.length, 6);
   assert.ok(results.every((result) => result.status === "pass"));
 });
 

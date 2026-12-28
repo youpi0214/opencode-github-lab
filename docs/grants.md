@@ -21,6 +21,11 @@ authorized by anything else.
 | `pr` | `title`, `body` (optionally `base`) | Opens a pull request for the granted branch. |
 | `merge` | `pr` number (plus `headSha`/`base` when known) | Merges the pull request — see [Merging](merging.md). |
 
+Every action grant accepts `dryRun: true`: the plugin still runs every
+validation and still reads everything the operation would read, then
+reports what WOULD happen — no mutating command is executed. Doctor and
+planning grants refuse `dryRun`.
+
 ## Planning grants
 
 ```

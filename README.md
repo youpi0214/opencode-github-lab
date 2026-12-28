@@ -14,6 +14,8 @@
 - 🎟️ **Grant-first** — no grant line, no operation; `[github feat/my-change pr]` is the whole syntax.
 - 🛡️ **Hardcoded safety** — no-escalation ladder, CI-gated squash-only merges, path denylist.
 - 📋 **Planning board** — drafts, targets, and releases on a GitHub Projects board.
+- 🩺 **Doctor** — `[github doctor]` is a read-only health check of the whole setup.
+- 🧪 **Dry-run** — action grants take `dryRun: true` to preview without executing.
 
 ## Install
 

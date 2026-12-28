@@ -36,6 +36,7 @@ function makeConfig(partial: Partial<LabConfig> = {}): LabConfig {
     agent: "build",
     model: "",
     grantTtlMs: 7_200_000,
+    shellGuard: false,
     ...partial,
   };
 }

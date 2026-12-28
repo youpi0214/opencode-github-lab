@@ -14,5 +14,6 @@
   },
   "agent": "build",
   "model": "",
-  "grantTtlMs": 7200000
+  "grantTtlMs": 7200000,
+  "shellGuard": false
 }

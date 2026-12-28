@@ -51,6 +51,7 @@ test("full config round-trips every field", () => {
     agent: "plan",
     model: "example-provider/example-model",
     grantTtlMs: 3_600_000,
+    shellGuard: true,
   });
   assert.equal(config.remote, "git@github.com:octocat/hello-world.git");
   assert.deepEqual(config.ci, { required: ["test", "lint"], skippable: ["docs"] });
@@ -59,6 +60,23 @@ test("full config round-trips every field", () => {
   assert.equal(config.agent, "plan");
   assert.equal(config.model, "example-provider/example-model");
   assert.equal(config.grantTtlMs, 3_600_000);
+  assert.equal(config.shellGuard, true);
+});
+
+test("shellGuard defaults to false and round-trips a boolean", () => {
+  assert.equal(parseConfig(minimal).shellGuard, false);
+  assert.equal(parseConfig({ ...minimal, shellGuard: true }).shellGuard, true);
+  assert.equal(parseConfig({ ...minimal, shellGuard: false }).shellGuard, false);
+});
+
+test("shellGuard rejects non-booleans", () => {
+  for (const value of ["yes", 1, 0, null, [], {}]) {
+    const issues = issuesFor({ ...minimal, shellGuard: value });
+    assert.ok(
+      hasIssue(issues, /shellGuard: expected a boolean/),
+      `expected a shellGuard issue for ${JSON.stringify(value)}, got: ${issues.join(" | ")}`,
+    );
+  }
 });
 
 test("root expands a leading ~", () => {

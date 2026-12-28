@@ -63,6 +63,13 @@ export interface LabConfig {
   model: string;
   /** Lifetime of a single prompt grant, in milliseconds. */
   grantTtlMs: number;
+  /**
+   * Opt-in cage over the agent's shell tool: mutating git/gh commands run
+   * directly through bash are refused with a pointer to the grant syntax
+   * (see the shell-guard module). Read-only commands are unaffected. The
+   * plugin's own operations never route through this guard.
+   */
+  shellGuard: boolean;
 }
 
 /** Default grant lifetime: two hours. */
@@ -87,6 +94,7 @@ const TOP_LEVEL_KEYS: readonly string[] = [
   "agent",
   "model",
   "grantTtlMs",
+  "shellGuard",
 ];
 
 const CI_KEYS: readonly string[] = ["required", "skippable"];
@@ -317,9 +325,20 @@ export function parseConfig(raw: unknown): LabConfig {
     }
   }
 
+  // shellGuard - optional opt-in; the guard itself is hardcoded, the option
+  // only decides whether the bash tool gets wrapped at all.
+  let shellGuard = false;
+  if (raw.shellGuard !== undefined) {
+    if (typeof raw.shellGuard !== "boolean") {
+      issues.push(`shellGuard: expected a boolean, got ${describe(raw.shellGuard)}`);
+    } else {
+      shellGuard = raw.shellGuard;
+    }
+  }
+
   if (issues.length > 0) {
     throw new ConfigError(issues);
   }
 
-  return { repo, root, remote, ci, board, merge, agent, model, grantTtlMs };
+  return { repo, root, remote, ci, board, merge, agent, model, grantTtlMs, shellGuard };
 }

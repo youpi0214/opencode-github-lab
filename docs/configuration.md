@@ -17,6 +17,7 @@ issues listed at once.
 | `agent` | no | `build` | Agent the planning features bind to. |
 | `model` | no | `""` | `provider/model` binding; empty keeps the session default. |
 | `grantTtlMs` | no | `7200000` | Grant lifetime in milliseconds, hard-bounded to 1 minute – 24 hours. |
+| `shellGuard` | no | `false` | Opt-in cage over the agent's shell tool: mutating `git`/`gh` commands run directly through bash are refused with a pointer to the grant syntax. Read-only commands are unaffected. See [Shell guard](#shell-guard-shellguard) below. |
 
 `grantTtlMs` sets how long a grant line stays actionable inside this
 repository; the bounds themselves are hardcoded, so configuration can shorten
@@ -27,6 +28,25 @@ Gate names match **exactly**. When you are not sure about the exact check
 names, run `[github doctor]`: it lists the check names the repository
 actually produces and flags required gates it has not observed recently
 (see [Troubleshooting](troubleshooting.md)).
+
+## Shell guard (`shellGuard`)
+
+When `shellGuard` is `true`, the plugin wraps the agent's bash tool and
+refuses commands that mutate git/GitHub state directly (`git push`,
+`git commit`, `git merge`, `gh pr merge`, `gh api` write methods, ...),
+answering with a pointer to the grant syntax instead of running them.
+Read-only commands (`git status`, `git log`, `gh pr view`, `gh run list`,
+...) pass through untouched, as do commands that do not invoke git or gh.
+The plugin's own operations never route through the guard.
+
+The guard is a deny-list over the command line, so its honest boundary
+matters: it stops **accidental** bypass - the model habitually running
+git/gh mutations through the shell - not a determined adversary.
+Obfuscation (encoded payloads, script files, exotic shell syntax) defeats
+all string-matching layers equally. The absolute backstop is GitHub-side:
+branch-protection rulesets and token scopes (see
+[Safety](safety.md)). If the guard ever refuses a command that is genuinely
+read-only, that is a bug in the allow-list worth reporting.
 
 ## Reference files
 

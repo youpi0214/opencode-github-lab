@@ -110,6 +110,25 @@ test("parseGrantLine: malformed action grammar returns null", () => {
   assert.equal(parseGrantLine("[github plan bogus]"), null);
 });
 
+test("parseGrantLine: doctor grammar", () => {
+  const intent = parseGrantLine("[github doctor]");
+  assert.ok(intent);
+  assert.equal(intent.kind, "doctor");
+  assert.equal(intent.action, null);
+  assert.equal(intent.branch, null);
+  assert.equal(intent.planCommand, null);
+  assert.equal(intent.rest, "");
+});
+
+test("parseGrantLine: doctor tolerates extra whitespace", () => {
+  assert.equal(parseGrantLine("  [github  doctor ]  ")?.kind, "doctor");
+});
+
+test("parseGrantLine: doctor with arguments is not a grant", () => {
+  assert.equal(parseGrantLine("[github doctor board]"), null);
+  assert.equal(parseGrantLine("[github doctor --verbose]"), null);
+});
+
 /* ---------------- intent validation + ladder ---------------- */
 
 test("validateIntent: rejects a non-conventional branch", () => {
@@ -126,6 +145,12 @@ test("validateIntent: accepts conventional branches and plan grants", () => {
   assert.ok(BRANCH_PATTERN.test("ci/2-fast"));
   assert.ok(!BRANCH_PATTERN.test("Feat/Thing"));
   assert.ok(!BRANCH_PATTERN.test("feat/x".padEnd(80, "y")));
+});
+
+test("validateIntent: doctor grants carry no context to validate", () => {
+  const intent = parseGrantLine("[github doctor]");
+  assert.ok(intent);
+  assert.deepEqual(validateIntent(intent), []);
 });
 
 test("permission ladder: no implicit escalation", () => {

@@ -5,4 +5,6 @@
 - **Arming refused**: either the repository does not allow auto-merge, or branch protection does not cover every check in `ci.required`.
 - **"the planning board is not configured"**: set `board.projectId` (see [Planning board](planning.md)).
 - **Board errors about Status options**: add or rename options on the board's Status field (see [Planning board](planning.md)).
-- **A grant is refused as "not a github-lab grant line"**: grants must match the grammar exactly — `[github <branch> <action>]` or `[github plan <command> ...]`. See [Grants](grants.md).
+- **A grant is refused as "not a github-lab grant line"**: grants must match the grammar exactly — `[github <branch> <action>]`, `[github plan <command> ...]`, or `[github doctor]`. See [Grants](grants.md).
+- **Not sure the setup is right?** Run `[github doctor]`: it checks the local root, the configured remote (it must resolve to the configured repo — pushes go there), and GitHub-side reachability, read-only. Fix what it reports before granting operations.
+- **Doctor warns "not a recognizable github.com URL"**: the remote may be a mirror or a local path; doctor cannot verify it matches `repo`. If pushes should go to GitHub, point the remote at the repository URL.

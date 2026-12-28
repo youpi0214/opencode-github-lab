@@ -23,6 +23,7 @@ import { Plugin } from "@opencode/plugin";
 
 import { createBoard } from "./board.ts";
 import { ConfigError, parseConfig, type LabConfig } from "./config.ts";
+import { doctorReport, repositoryChecks, runDoctor } from "./doctor.ts";
 import { parseGrantLine, validateIntent, type GrantBinding } from "./policy.ts";
 import {
   Operations,
@@ -162,11 +163,14 @@ export function createLab(
     if (intent === null) {
       return refused([
         `"${input.grant.trim()}" is not a github-lab grant line; expected ` +
-          '"[github <branch> <action>]" or "[github plan <command> ...]"',
+          '"[github <branch> <action>]", "[github plan <command> ...]" or "[github doctor]"',
       ]);
     }
     const intentIssues = validateIntent(intent);
     if (intentIssues.length > 0) return refused(intentIssues);
+    if (intent.kind === "doctor") {
+      return doctorReport(await runDoctor(repositoryChecks(config, reader)));
+    }
     if (intent.kind === "plan") {
       if (intent.planCommand === null) {
         return refused(["plan grant is missing a plan command"]);
@@ -290,6 +294,7 @@ export default Plugin.define({
           "grants need `title` and `body`; merge grants need `pr` (plus `headSha` and " +
           "`base` when known). Planning grants take the form " +
           '"[github plan <status|target|draft|block|release> ...]". ' +
+          'A read-only health check takes the form "[github doctor]". ' +
           "Full documentation lives at https://github.com/youpi0214/opencode-github-lab; " +
           "consult it when the user asks how the plugin works or when you need exact " +
           "grant syntax, safety rules, or troubleshooting.",

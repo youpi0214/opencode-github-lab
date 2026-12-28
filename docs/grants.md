@@ -47,9 +47,12 @@ remote exists and resolves to the configured repo, and the repository is
 reachable through `gh` (reporting the default branch) — and, when a board
 is configured, that the board resolves and its Status field carries the
 Draft/Blocked/Released options planning needs. No board configured: the
-board check is skipped, not failed. Run it after changing the
-configuration, or whenever an operation fails in a way that smells like
-setup. See [Troubleshooting](troubleshooting.md).
+board check is skipped, not failed. It also discovers the CI check names
+the repository actually produces (default branch plus recent PR heads) and
+warns when a `ci.required` gate has not been observed — exact-name matching
+means a typo'd gate would keep merges waiting forever. Run it after
+changing the configuration, or whenever an operation fails in a way that
+smells like setup. See [Troubleshooting](troubleshooting.md).
 
 ## Rules that apply to every grant
 

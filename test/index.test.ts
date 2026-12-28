@@ -41,6 +41,28 @@ function gitRoute(fragment: string, result: RouteResult) {
   };
 }
 
+/** The gh api routes the doctor's ci check needs for an empty repo state. */
+function ciApiRoutes() {
+  const repo = "repos/octocat/hello-world";
+  return [
+    {
+      match: (command: string, args: string[]) =>
+        command === "gh" && args[0] === "api" && args[1] === `${repo}/pulls?state=all&per_page=5&sort=updated&direction=desc`,
+      result: { stdout: JSON.stringify([]) },
+    },
+    {
+      match: (command: string, args: string[]) =>
+        command === "gh" && args[0] === "api" && args[1] === `${repo}/commits/main/check-runs`,
+      result: { stdout: JSON.stringify({ check_runs: [] }) },
+    },
+    {
+      match: (command: string, args: string[]) =>
+        command === "gh" && args[0] === "api" && args[1] === `${repo}/commits/main/status`,
+      result: { stdout: JSON.stringify({ statuses: [] }) },
+    },
+  ];
+}
+
 function labWith(exec: CommandExecutor) {
   return createLab(CONFIG, exec);
 }
@@ -93,12 +115,14 @@ test("runGrant: [github doctor] runs the read-only health checks", async () => {
       match: (command, args) => command === "gh" && args[0] === "api" && args[1] === "repos/octocat/hello-world",
       result: { stdout: JSON.stringify({ default_branch: "main" }) },
     },
+    ...ciApiRoutes(),
   );
   const result = await labWith(exec).runGrant({ grant: "[github doctor]" });
   assert.equal(result.state, "completed");
-  assert.match(result.message, /doctor: 3 passed, 1 skipped/);
+  assert.match(result.message, /doctor: 3 passed, 1 warning\(s\), 1 skipped/);
   assert.ok(result.reasons.some((line) => line.includes("[pass] remote")));
   assert.ok(result.reasons.some((line) => line.includes("[skip] board")));
+  assert.ok(result.reasons.some((line) => line.includes("[warn] ci")));
 });
 
 test("runGrant: doctor reports failures through the failed state", async () => {
@@ -109,10 +133,11 @@ test("runGrant: doctor reports failures through the failed state", async () => {
       match: (command, args) => command === "gh" && args[0] === "api" && args[1] === "repos/octocat/hello-world",
       result: { stdout: JSON.stringify({ default_branch: "main" }) },
     },
+    ...ciApiRoutes(),
   );
   const result = await labWith(exec).runGrant({ grant: "[github doctor]" });
   assert.equal(result.state, "failed");
-  assert.match(result.message, /doctor: 2 passed, 1 skipped, 1 failed/);
+  assert.match(result.message, /doctor: 2 passed, 1 warning\(s\), 1 skipped, 1 failed/);
   assert.ok(result.reasons.some((line) => line.includes("[fail] root")));
 });
 

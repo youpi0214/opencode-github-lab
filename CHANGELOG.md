@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/youpi0214/opencode-github-lab/compare/opencode-github-lab-v0.3.0...opencode-github-lab-v0.4.0) (2026-12-29)
+
+
+### Features
+
+* shell guard deny list and bash tool wrapper ([#22](https://github.com/youpi0214/opencode-github-lab/issues/22)) ([5b105df](https://github.com/youpi0214/opencode-github-lab/commit/5b105df3f465f8c3cb10ecee835f27c0c31c218b))
+
 ## [0.3.0](https://github.com/youpi0214/opencode-github-lab/compare/opencode-github-lab-v0.2.0...opencode-github-lab-v0.3.0) (2026-12-28)
 
 

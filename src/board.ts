@@ -201,6 +201,40 @@ function extractStatus(value: unknown): string | null {
 /* Adapter                                                              */
 /* ------------------------------------------------------------------ */
 
+/** Map one raw board node to a PlanItem; null when the item is skipped. */
+function toPlanItem(node: unknown): PlanItem | null {
+  const obj = asObject(node);
+  if (obj === null) return null;
+  if (obj.isArchived === true) return null;
+
+  const id = asString(obj.id);
+  if (id === null) return null;
+
+  const content = extractContent(pickPath(obj, "content"));
+  return {
+    id,
+    title: content === null ? "(untitled)" : content.title,
+    status: extractStatus(pickPath(obj, "fieldValueByName")) ?? NO_STATUS,
+    body: content === null ? undefined : content.body ?? undefined,
+  };
+}
+
+/** The Status field's matched name and raw node, when the board defines one. */
+function findStatusField(
+  nodes: readonly unknown[],
+): { name: string; node: Json } | null {
+  for (const node of nodes) {
+    const obj = asObject(node);
+    if (obj === null) continue;
+
+    const name = asString(obj.name);
+    if (name !== null && name.trim().toLowerCase() === STATUS_FIELD_NAME) {
+      return { name, node: obj };
+    }
+  }
+  return null;
+}
+
 interface StatusField {
   readonly id: string;
   readonly name: string;
@@ -221,6 +255,7 @@ async function runGhGraphql(
   for (const [key, value] of Object.entries(variables)) {
     args.push("-f", `${key}=${value}`);
   }
+
   const result = await exec("gh", args);
   if (result.code !== 0) {
     const detail = result.stderr.trim();
@@ -230,16 +265,24 @@ async function runGhGraphql(
         : `gh api graphql failed: ${detail}`,
     );
   }
+
+  return parseGraphqlResponse(result.stdout);
+}
+
+/** Parse `gh api graphql` stdout into the response object, failing closed. */
+function parseGraphqlResponse(stdout: string): Json {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(result.stdout);
+    parsed = JSON.parse(stdout);
   } catch {
     throw new BoardError("gh api graphql returned output that is not valid JSON");
   }
+
   const obj = asObject(parsed);
   if (obj === null) {
     throw new BoardError("gh api graphql returned an unexpected response shape");
   }
+
   const errors = asArray(obj.errors);
   if (errors !== null && errors.length > 0) {
     const first = asObject(errors[0]);
@@ -290,6 +333,7 @@ export async function readBoardDiagnostics(
       error: error instanceof Error ? error.message : String(error),
     };
   }
+
   const project = asObject(pickPath(data, "node"));
   if (project === null) {
     return {
@@ -299,21 +343,21 @@ export async function readBoardDiagnostics(
       error: "the project id does not resolve to a GitHub Projects project",
     };
   }
+
   const nodes = asArray(pickPath(project, "fields", "nodes")) ?? [];
-  for (const node of nodes) {
-    const obj = asObject(node);
-    if (obj === null) continue;
-    const name = asString(obj.name);
-    if (name === null || name.trim().toLowerCase() !== STATUS_FIELD_NAME) continue;
-    const options: string[] = [];
-    for (const option of asArray(obj.options) ?? []) {
-      const optionObj = asObject(option);
-      const optionName = optionObj === null ? null : asString(optionObj.name);
-      if (optionName !== null) options.push(optionName);
-    }
-    return { projectId, reachable: true, statusField: { name, options }, error: null };
+  const status = findStatusField(nodes);
+  if (status === null) {
+    return { projectId, reachable: true, statusField: null, error: null };
   }
-  return { projectId, reachable: true, statusField: null, error: null };
+
+  const options: string[] = [];
+  for (const option of asArray(status.node.options) ?? []) {
+    const optionObj = asObject(option);
+    const optionName = optionObj === null ? null : asString(optionObj.name);
+    if (optionName !== null) options.push(optionName);
+  }
+
+  return { projectId, reachable: true, statusField: { name: status.name, options }, error: null };
 }
 
 export class ProjectBoard implements PlanBoardPort {
@@ -340,6 +384,7 @@ export class ProjectBoard implements PlanBoardPort {
           `the board holds more than ${MAX_PAGES * PAGE_SIZE} items; refusing to page further`,
         );
       }
+
       const variables: Record<string, string> = {
         projectId: this.#projectId,
         statusField: field.name,
@@ -351,21 +396,13 @@ export class ProjectBoard implements PlanBoardPort {
       if (connection === null) {
         throw new BoardError("the board response did not include an items connection");
       }
+
       const nodes = asArray(pickPath(connection, "nodes")) ?? [];
       for (const node of nodes) {
-        const obj = asObject(node);
-        if (obj === null) continue;
-        if (obj.isArchived === true) continue;
-        const id = asString(obj.id);
-        if (id === null) continue;
-        const content = extractContent(pickPath(obj, "content"));
-        items.push({
-          id,
-          title: content === null ? "(untitled)" : content.title,
-          status: extractStatus(pickPath(obj, "fieldValueByName")) ?? NO_STATUS,
-          body: content === null ? undefined : content.body ?? undefined,
-        });
+        const item = toPlanItem(node);
+        if (item !== null) items.push(item);
       }
+
       const pageInfo = asObject(pickPath(connection, "pageInfo"));
       const hasNext = pageInfo !== null && pageInfo.hasNextPage === true;
       if (!hasNext) return items;
@@ -387,6 +424,7 @@ export class ProjectBoard implements PlanBoardPort {
     // operation must not leave a half-planned item behind.
     const optionId =
       input.status === undefined ? null : this.#optionIdFor(input.status, field);
+
     const data = await this.#run(CREATE_DRAFT_MUTATION, {
       projectId: this.#projectId,
       title: input.title,
@@ -396,6 +434,7 @@ export class ProjectBoard implements PlanBoardPort {
     if (itemId === null) {
       throw new BoardError("the draft creation response did not include an item id");
     }
+
     if (optionId !== null) {
       await this.#setFieldValue(itemId, optionId, field);
     }
@@ -407,7 +446,10 @@ export class ProjectBoard implements PlanBoardPort {
     };
   }
 
-  async updateItem(id: string, changes: { status?: string; body?: string }): Promise<PlanItem> {
+  async updateItem(
+    id: string,
+    changes: { status?: string; body?: string },
+  ): Promise<PlanItem> {
     const field = await this.#ensureStatusField();
     const optionId =
       changes.status === undefined ? null : this.#optionIdFor(changes.status, field);
@@ -445,6 +487,7 @@ export class ProjectBoard implements PlanBoardPort {
         });
       }
     }
+
     return {
       id,
       title: content.title,
@@ -476,32 +519,33 @@ export class ProjectBoard implements PlanBoardPort {
     if (cached !== null) return cached;
     const data = await this.#run(FIELDS_QUERY, { projectId: this.#projectId });
     const project = this.#requireProject(data);
+
     const nodes = asArray(pickPath(project, "fields", "nodes")) ?? [];
-    for (const node of nodes) {
-      const obj = asObject(node);
-      if (obj === null) continue;
-      const name = asString(obj.name);
-      if (name === null || name.trim().toLowerCase() !== STATUS_FIELD_NAME) continue;
-      const id = asString(obj.id);
-      if (id === null) {
-        throw new BoardError("the board Status field carries no id");
-      }
-      const options: { name: string; id: string }[] = [];
-      for (const option of asArray(obj.options) ?? []) {
-        const optionObj = asObject(option);
-        if (optionObj === null) continue;
-        const optionName = asString(optionObj.name);
-        const optionId = asString(optionObj.id);
-        if (optionName === null || optionId === null) continue;
-        options.push({ name: optionName, id: optionId });
-      }
-      const field: StatusField = { id, name, options };
-      this.#statusField = field;
-      return field;
+    const status = findStatusField(nodes);
+    if (status === null) {
+      throw new BoardError(
+        `board "${this.#projectId}" has no single-select field named "Status"; planning needs one (field and option names are matched case-insensitively)`,
+      );
     }
-    throw new BoardError(
-      `board "${this.#projectId}" has no single-select field named "Status"; planning needs one (field and option names are matched case-insensitively)`,
-    );
+
+    const id = asString(status.node.id);
+    if (id === null) {
+      throw new BoardError("the board Status field carries no id");
+    }
+
+    const options: { name: string; id: string }[] = [];
+    for (const option of asArray(status.node.options) ?? []) {
+      const optionObj = asObject(option);
+      if (optionObj === null) continue;
+      const optionName = asString(optionObj.name);
+      const optionId = asString(optionObj.id);
+      if (optionName === null || optionId === null) continue;
+      options.push({ name: optionName, id: optionId });
+    }
+
+    const field: StatusField = { id, name: status.name, options };
+    this.#statusField = field;
+    return field;
   }
 
   #optionIdFor(status: string, field: StatusField): string {
@@ -509,13 +553,18 @@ export class ProjectBoard implements PlanBoardPort {
     for (const option of field.options) {
       if (option.name.trim().toLowerCase() === wanted) return option.id;
     }
+
     const available = field.options.map((option) => option.name).join(", ");
     throw new BoardError(
       `the board Status field has no option matching "${status}"; available options: ${available}`,
     );
   }
 
-  async #setFieldValue(itemId: string, optionId: string, field: StatusField): Promise<void> {
+  async #setFieldValue(
+    itemId: string,
+    optionId: string,
+    field: StatusField,
+  ): Promise<void> {
     await this.#run(SET_FIELD_VALUE_MUTATION, {
       projectId: this.#projectId,
       itemId,

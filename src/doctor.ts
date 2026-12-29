@@ -19,6 +19,7 @@
 import type { LabConfig } from "./config.ts";
 import { PLANNING_STATUSES } from "./planning.ts";
 import { readBoardDiagnostics } from "./board.ts";
+import type { ArmEvidence } from "./policy.ts";
 import {
   completed,
   errorMessage,
@@ -137,6 +138,23 @@ function rootCheck(config: LabConfig, reader: Reader): DoctorCheck {
   };
 }
 
+/**
+ * Best-effort listing of the repository's remotes, shown to help the user
+ * recover from a missing-remote error. Returns "" when the listing itself
+ * fails; its absence changes nothing.
+ */
+async function readRemoteListing(
+  config: LabConfig,
+  reader: Reader,
+): Promise<string> {
+  try {
+    const list = await reader.run("git", ["-C", config.root, "remote"]);
+    return list.stdout.trim();
+  } catch {
+    return "";
+  }
+}
+
 function remoteCheck(config: LabConfig, reader: Reader): DoctorCheck {
   return {
     name: "remote",
@@ -152,14 +170,7 @@ function remoteCheck(config: LabConfig, reader: Reader): DoctorCheck {
         ]);
         url = result.stdout.trim();
       } catch (error) {
-        // Help the user recover: list what remotes DO exist.
-        let available = "";
-        try {
-          const list = await reader.run("git", ["-C", config.root, "remote"]);
-          available = list.stdout.trim();
-        } catch {
-          /* the listing is a convenience; its absence changes nothing */
-        }
+        const available = await readRemoteListing(config, reader);
         return {
           name: "remote",
           status: "fail",
@@ -172,6 +183,7 @@ function remoteCheck(config: LabConfig, reader: Reader): DoctorCheck {
           ],
         };
       }
+
       const parsed = parseGitHubRepoUrl(url);
       if (parsed === null) {
         return {
@@ -183,6 +195,7 @@ function remoteCheck(config: LabConfig, reader: Reader): DoctorCheck {
           ],
         };
       }
+
       if (parsed.toLowerCase() !== config.repo.toLowerCase()) {
         return {
           name: "remote",
@@ -274,6 +287,7 @@ export function boardChecks(config: LabConfig, exec: CommandExecutor): DoctorChe
             ],
           };
         }
+
         const field = diagnostics.statusField;
         if (field === null) {
           return {
@@ -285,6 +299,7 @@ export function boardChecks(config: LabConfig, exec: CommandExecutor): DoctorChe
             ],
           };
         }
+
         const missing = PLANNING_STATUSES.filter(
           (wanted) =>
             !field.options.some(
@@ -326,6 +341,105 @@ interface RawPrListEntry {
   head?: { sha?: string };
 }
 
+type DefaultBranchResolution =
+  | { readonly ok: true; readonly branch: string }
+  | { readonly ok: false; readonly lines: readonly string[] };
+
+/**
+ * The repository's default branch, or the fail lines explaining why it
+ * could not be read. The CI and merge-mode checks both start here.
+ */
+async function resolveDefaultBranch(
+  reader: Reader,
+  repo: string,
+): Promise<DefaultBranchResolution> {
+  let raw: { default_branch?: string };
+  try {
+    raw = await reader.ghJson<{ default_branch?: string }>([
+      "api",
+      `repos/${repo}`,
+    ]);
+  } catch (error) {
+    return {
+      ok: false,
+      lines: [
+        `cannot read repository settings: ${errorMessage(error)}`,
+        "check 'gh auth status' and the 'repo' option",
+      ],
+    };
+  }
+
+  const branch = raw.default_branch ?? "";
+  if (branch === "") {
+    return {
+      ok: false,
+      lines: ["the repository response did not report a default branch"],
+    };
+  }
+  return { ok: true, branch };
+}
+
+interface CheckDiscovery {
+  readonly observed: Set<string>;
+  readonly sampled: number;
+  readonly listingUnreadable: boolean;
+}
+
+/**
+ * Check names observed on the default branch plus recent PR heads.
+ * Reading the default branch's checks is required - its failure
+ * propagates; the recent-PR sampling is best effort.
+ */
+async function discoverCheckNames(
+  reader: Reader,
+  repo: string,
+  defaultBranch: string,
+): Promise<CheckDiscovery> {
+  const observed = new Set<string>();
+  for (const check of await reader.readChecks(defaultBranch)) {
+    observed.add(check.name);
+  }
+
+  let sampled = 0;
+  let listingUnreadable = false;
+  try {
+    const pulls = await reader.ghJson<RawPrListEntry[]>([
+      "api",
+      `repos/${repo}/pulls?state=all&per_page=${RECENT_PR_LIMIT}&sort=updated&direction=desc`,
+    ]);
+    for (const pull of pulls) {
+      const sha = pull.head?.sha;
+      if (sha === undefined || sha === "") continue;
+      try {
+        for (const check of await reader.readChecks(sha)) observed.add(check.name);
+        sampled += 1;
+      } catch {
+        // A PR whose checks are unreadable is skipped, not fatal.
+      }
+    }
+  } catch {
+    listingUnreadable = true;
+  }
+  return { observed, sampled, listingUnreadable };
+}
+
+/** Warnings about the configured mandatory gates vs. observed check names. */
+function ciGateWarnings(config: LabConfig, observed: ReadonlySet<string>): string[] {
+  if (config.ci.required.length === 0) {
+    return [
+      "ci.required is empty; merges are refused without mandatory gates (hardcoded policy)",
+    ];
+  }
+
+  const unobserved = config.ci.required.filter((gate) => !observed.has(gate));
+  if (unobserved.length > 0) {
+    return [
+      `ci.required gate(s) not observed recently: ${unobserved.join(", ")} - gates match by exact name; a typo'd gate never reports and merges would wait on it forever`,
+    ];
+  }
+  return [];
+}
+
 /**
  * The CI-gates check: discovers the check names the repository actually
  * produces (default branch plus recent PR heads) and guards the
@@ -338,38 +452,15 @@ export function ciChecks(config: LabConfig, reader: Reader): DoctorCheck[] {
     {
       name: "ci",
       async run() {
-        const lines: string[] = [];
-        let defaultBranch: string;
-        try {
-          const repo = await reader.ghJson<{ default_branch?: string }>([
-            "api",
-            `repos/${config.repo}`,
-          ]);
-          defaultBranch = repo.default_branch ?? "";
-        } catch (error) {
-          return {
-            name: "ci",
-            status: "fail",
-            lines: [
-              `cannot read repository settings: ${errorMessage(error)}`,
-              "check 'gh auth status' and the 'repo' option",
-            ],
-          };
+        const resolution = await resolveDefaultBranch(reader, config.repo);
+        if (!resolution.ok) {
+          return { name: "ci", status: "fail", lines: [...resolution.lines] };
         }
-        if (defaultBranch === "") {
-          return {
-            name: "ci",
-            status: "fail",
-            lines: ["the repository response did not report a default branch"],
-          };
-        }
-        lines.push(`default branch: ${defaultBranch}`);
+        const defaultBranch = resolution.branch;
 
-        const observed = new Set<string>();
+        let discovery: CheckDiscovery;
         try {
-          for (const check of await reader.readChecks(defaultBranch)) {
-            observed.add(check.name);
-          }
+          discovery = await discoverCheckNames(reader, config.repo, defaultBranch);
         } catch (error) {
           return {
             name: "ci",
@@ -378,47 +469,22 @@ export function ciChecks(config: LabConfig, reader: Reader): DoctorCheck[] {
           };
         }
 
-        let sampled = 0;
-        try {
-          const pulls = await reader.ghJson<RawPrListEntry[]>([
-            "api",
-            `repos/${config.repo}/pulls?state=all&per_page=${RECENT_PR_LIMIT}&sort=updated&direction=desc`,
-          ]);
-          for (const pull of pulls) {
-            const sha = pull.head?.sha;
-            if (sha === undefined || sha === "") continue;
-            try {
-              for (const check of await reader.readChecks(sha)) observed.add(check.name);
-              sampled += 1;
-            } catch {
-              // A PR whose checks are unreadable is skipped, not fatal.
-            }
-          }
-        } catch {
+        const lines: string[] = [`default branch: ${defaultBranch}`];
+        if (discovery.listingUnreadable) {
           lines.push("recent-PR listing unreadable; discovery used the default branch only");
         }
-        if (sampled > 0) lines.push(`recent PR heads sampled: ${sampled}`);
+        if (discovery.sampled > 0) {
+          lines.push(`recent PR heads sampled: ${discovery.sampled}`);
+        }
 
-        const names = [...observed].sort();
+        const names = [...discovery.observed].sort();
         lines.push(
           names.length === 0
             ? "no checks observed recently"
             : `observed check names: ${names.join(", ")}`,
         );
 
-        const warns: string[] = [];
-        if (config.ci.required.length === 0) {
-          warns.push(
-            "ci.required is empty; merges are refused without mandatory gates (hardcoded policy)",
-          );
-        } else {
-          const unobserved = config.ci.required.filter((gate) => !observed.has(gate));
-          if (unobserved.length > 0) {
-            warns.push(
-              `ci.required gate(s) not observed recently: ${unobserved.join(", ")} - gates match by exact name; a typo'd gate never reports and merges would wait on it forever`,
-            );
-          }
-        }
+        const warns = ciGateWarnings(config, discovery.observed);
         if (warns.length > 0) {
           return { name: "ci", status: "warn", lines: [...lines, ...warns] };
         }
@@ -431,6 +497,29 @@ export function ciChecks(config: LabConfig, reader: Reader): DoctorCheck[] {
 /* ------------------------------------------------------------------ */
 /* Merge-mode reality check                                            */
 /* ------------------------------------------------------------------ */
+
+/** Reasons the repository would refuse arming, given its protection evidence. */
+function armingProblems(
+  evidence: ArmEvidence,
+  requiredGates: readonly string[],
+): string[] {
+  const problems: string[] = [];
+  if (!evidence.allowAutoMerge) {
+    problems.push(
+      "the repository does not allow auto-merge (repo setting allow_auto_merge is off)",
+    );
+  }
+
+  const uncovered = requiredGates.filter(
+    (gate) => !evidence.protectionRequiredChecks.includes(gate),
+  );
+  if (uncovered.length > 0) {
+    problems.push(
+      `base-branch protection does not cover mandatory gate(s): ${uncovered.join(", ")}`,
+    );
+  }
+  return problems;
+}
 
 /**
  * Merge-mode check: predicts the arm guard's verdicts before a grant
@@ -453,30 +542,13 @@ export function mergeChecks(config: LabConfig, reader: Reader): DoctorCheck[] {
             ],
           };
         }
-        let defaultBranch: string;
-        try {
-          const repo = await reader.ghJson<{ default_branch?: string }>([
-            "api",
-            `repos/${config.repo}`,
-          ]);
-          defaultBranch = repo.default_branch ?? "";
-        } catch (error) {
-          return {
-            name: "merge-mode",
-            status: "fail",
-            lines: [
-              `cannot read repository settings: ${errorMessage(error)}`,
-              "check 'gh auth status' and the 'repo' option",
-            ],
-          };
+
+        const resolution = await resolveDefaultBranch(reader, config.repo);
+        if (!resolution.ok) {
+          return { name: "merge-mode", status: "fail", lines: [...resolution.lines] };
         }
-        if (defaultBranch === "") {
-          return {
-            name: "merge-mode",
-            status: "fail",
-            lines: ["the repository response did not report a default branch"],
-          };
-        }
+        const defaultBranch = resolution.branch;
+
         const lines = [`merge.mode is "auto"; base branch: ${defaultBranch}`];
         if (config.ci.required.length === 0) {
           return {
@@ -488,7 +560,8 @@ export function mergeChecks(config: LabConfig, reader: Reader): DoctorCheck[] {
             ],
           };
         }
-        let evidence;
+
+        let evidence: ArmEvidence;
         try {
           evidence = await reader.readArmEvidence(defaultBranch);
         } catch (error) {
@@ -502,20 +575,8 @@ export function mergeChecks(config: LabConfig, reader: Reader): DoctorCheck[] {
             ],
           };
         }
-        const problems: string[] = [];
-        if (!evidence.allowAutoMerge) {
-          problems.push(
-            "the repository does not allow auto-merge (repo setting allow_auto_merge is off)",
-          );
-        }
-        const uncovered = config.ci.required.filter(
-          (gate) => !evidence.protectionRequiredChecks.includes(gate),
-        );
-        if (uncovered.length > 0) {
-          problems.push(
-            `base-branch protection does not cover mandatory gate(s): ${uncovered.join(", ")}`,
-          );
-        }
+
+        const problems = armingProblems(evidence, config.ci.required);
         if (problems.length > 0) {
           const failLines = [
             ...lines,
@@ -529,6 +590,7 @@ export function mergeChecks(config: LabConfig, reader: Reader): DoctorCheck[] {
           }
           return { name: "merge-mode", status: "fail", lines: failLines };
         }
+
         lines.push(
           `protection covers all ${config.ci.required.length} mandatory gate(s); the repository allows auto-merge`,
         );

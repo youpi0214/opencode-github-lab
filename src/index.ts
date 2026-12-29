@@ -85,35 +85,43 @@ export function validateToolInput(value: unknown): {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     return { issues: ["tool input must be an object"] };
   }
+
   const raw = value as Record<string, unknown>;
   for (const key of Object.keys(raw)) {
     if (!INPUT_FIELDS.has(key)) issues.push(`unexpected field "${key}"`);
   }
+
   if (typeof raw.grant !== "string" || raw.grant.trim() === "") {
     issues.push("grant: expected a non-empty string (the user's grant line, verbatim)");
   }
+
   if (
     raw.pr !== undefined &&
     (typeof raw.pr !== "number" || !Number.isInteger(raw.pr) || raw.pr < 1)
   ) {
     issues.push("pr: expected a positive integer");
   }
+
   for (const field of ["headSha", "base", "title", "body"] as const) {
     if (raw[field] !== undefined && typeof raw[field] !== "string") {
       issues.push(`${field}: expected a string`);
     }
   }
+
   if (raw.stageAll !== undefined && typeof raw.stageAll !== "boolean") {
     issues.push("stageAll: expected a boolean");
   }
+
   if (raw.dryRun !== undefined && typeof raw.dryRun !== "boolean") {
     issues.push("dryRun: expected a boolean");
   }
+
   if (raw.paths !== undefined) {
     if (!Array.isArray(raw.paths) || raw.paths.some((path) => typeof path !== "string")) {
       issues.push("paths: expected an array of strings");
     }
   }
+
   if (issues.length > 0) return { issues };
   return {
     input: {
@@ -177,25 +185,31 @@ export function createLab(
           '"[github <branch> <action>]", "[github plan <command> ...]" or "[github doctor]"',
       ]);
     }
+
     const intentIssues = validateIntent(intent);
     if (intentIssues.length > 0) return refused(intentIssues);
+
     if (input.dryRun === true && intent.kind !== "action") {
       return refused([
         "dryRun is supported for action grants (commit, push, pr, merge) only",
       ]);
     }
+
     if (intent.kind === "doctor") {
       return doctorReport(await runDoctor(doctorChecks(config, reader, exec)));
     }
+
     if (intent.kind === "plan") {
       if (intent.planCommand === null) {
         return refused(["plan grant is missing a plan command"]);
       }
       return planning.dispatch(intent.planCommand, intent.rest);
     }
+
     if (intent.action === null || intent.branch === null) {
       return refused(["action grant is missing an action or a branch"]);
     }
+
     switch (intent.action) {
       case "commit": {
         if (input.title === undefined || input.title.trim() === "") {
@@ -305,7 +319,9 @@ export default Plugin.define({
       }
       throw error;
     }
+
     const lab = createLab(config);
+
     const registration = await ctx.tool.transform((editor) => {
       editor.add({
         name: "github_lab",
@@ -333,6 +349,7 @@ export default Plugin.define({
         },
       });
     });
+
     // The shell guard is a separate transform so its failure mode (the bash
     // tool missing) is loud and isolated from the github_lab registration.
     // The plugin's own git/gh calls run through its internal executor, never
@@ -343,6 +360,7 @@ export default Plugin.define({
         applyShellGuard(editor);
       });
     }
+
     return async () => {
       await registration.dispose();
       if (guardRegistration !== undefined) await guardRegistration.dispose();

@@ -54,6 +54,16 @@ export const PLANNING_STATUSES: readonly string[] = [
   RELEASED_STATUS,
 ];
 
+/**
+ * Append a note to an item body: an empty note keeps the body, an empty
+ * body becomes the note, otherwise the two are joined by a blank line.
+ */
+function appendNote(body: string | undefined, note: string): string | undefined {
+  if (note === "") return body;
+  if (body === undefined || body === "") return note;
+  return `${body}\n\n${note}`;
+}
+
 export class Planning {
   readonly #board: PlanBoardPort | null;
   readonly #config: LabConfig;
@@ -74,6 +84,7 @@ export class Planning {
     if (this.#board === null || this.#config.board.projectId.trim() === "") {
       return refused([BOARD_MISSING]);
     }
+
     switch (command) {
       case "status":
         return this.status();
@@ -98,10 +109,12 @@ export class Planning {
       for (const item of items) {
         counts.set(item.status, (counts.get(item.status) ?? 0) + 1);
       }
+
       const summary =
         [...counts.entries()].map(([status, count]) => `${status}: ${count}`).join(", ") ||
         "no items";
       const target = items.find((item) => item.id === this.#targetId);
+
       const lines = [
         `board ${this.#config.board.projectId}: ${items.length} item(s) (${summary})`,
         target === undefined
@@ -129,6 +142,7 @@ export class Planning {
     } catch (error) {
       return failed(`board lookup failed: ${errorMessage(error)}`);
     }
+
     if (trimmed === "") {
       const current = items.find((item) => item.id === this.#targetId);
       return completed(
@@ -137,6 +151,7 @@ export class Planning {
           : `target: ${current.title} [${current.status}] (${current.id})`,
       );
     }
+
     const lower = trimmed.toLowerCase();
     const found =
       items.find((item) => item.id === trimmed) ??
@@ -178,6 +193,7 @@ export class Planning {
     } catch (error) {
       return failed(`board lookup failed: ${errorMessage(error)}`);
     }
+
     let item: PlanItem | undefined;
     let reasonTokens = tokens;
     const first = tokens[0];
@@ -188,6 +204,7 @@ export class Planning {
         reasonTokens = tokens.slice(1);
       }
     }
+
     if (item === undefined && this.#targetId !== null) {
       item = items.find((candidate) => candidate.id === this.#targetId);
       reasonTokens = tokens;
@@ -199,13 +216,10 @@ export class Planning {
           : `no board item with id "${first}"; set a target first with [github plan target <query>] or pass an exact item id`,
       ]);
     }
+
     const reason = reasonTokens.join(" ").trim();
-    const body =
-      reason === ""
-        ? item.body
-        : item.body === undefined || item.body === ""
-          ? reason
-          : `${item.body}\n\n${reason}`;
+    const body = appendNote(item.body, reason);
+
     try {
       await board.updateItem(item.id, { status: BLOCKED_STATUS, body });
       return completed(`blocked "${item.title}"${reason === "" ? "" : `: ${reason}`}`);
@@ -222,26 +236,29 @@ export class Planning {
     if (version === "") {
       return refused(["a release needs a version label: [github plan release <version>]"]);
     }
+
     const targetId = this.#targetId;
     if (targetId === null) {
       return refused([
         "releasing marks the current target; set one first with [github plan target <query>]",
       ]);
     }
+
     let items: PlanItem[];
     try {
       items = await board.listItems();
     } catch (error) {
       return failed(`board lookup failed: ${errorMessage(error)}`);
     }
+
     const item = items.find((candidate) => candidate.id === targetId);
     if (item === undefined) {
       this.#targetId = null;
       return refused([`the current target (${targetId}) is no longer on the board; target cleared`]);
     }
+
     const note = `Released: ${version}`;
-    const body =
-      item.body === undefined || item.body === "" ? note : `${item.body}\n\n${note}`;
+    const body = appendNote(item.body, note);
     try {
       await board.updateItem(item.id, { status: RELEASED_STATUS, body });
       return completed(`marked "${item.title}" as ${version} released`);

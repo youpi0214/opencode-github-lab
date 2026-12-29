@@ -200,6 +200,7 @@ export function safeFile(root: string, relPath: string): PathCheck {
   if (relPath.includes("\\")) {
     reasons.push("path must not contain backslashes");
   }
+
   const segments = relPath.split("/");
   for (const segment of segments) {
     if (segment === "" || segment === ".") {
@@ -214,6 +215,7 @@ export function safeFile(root: string, relPath: string): PathCheck {
   if (reasons.length > 0) {
     return { ok: false, reasons, normalized: null };
   }
+
   const normalized = segments.join("/");
   for (const { pattern, label } of SENSITIVE_PATH_PATTERNS) {
     if (pattern.test(normalized)) {
@@ -330,6 +332,7 @@ export function validateBinding(
       reasons.push("grant issue time is in the future");
     }
   }
+
   const action = intent.action;
   if (intent.kind === "action" && (action === "pr" || action === "merge")) {
     if (binding.pr === null || !Number.isInteger(binding.pr) || binding.pr < 1) {

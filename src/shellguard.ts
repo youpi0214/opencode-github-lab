@@ -107,6 +107,7 @@ const GIT_ARG_AWARE: Record<string, GitArgsHandler> = {
     const hasWord = args.some((t) => !t.text.startsWith("-") && t.text !== "");
     return !hasWord || hasListFlag;
   },
+
   // `git branch` / `git branch -a` / `git branch --list X` read; the rest
   // creates, deletes or renames.
   branch: (args) => {
@@ -115,38 +116,45 @@ const GIT_ARG_AWARE: Record<string, GitArgsHandler> = {
     if (args.some((t) => denyFlags.has(t.text))) return false;
     return !args.some((t) => !t.text.startsWith("-") && t.text !== "");
   },
+
   // `git config --get/--list` reads; setting a value writes.
   config: (args) => {
     const readFlags = new Set(["-l", "--list", "--get", "--get-all", "--null"]);
     if (args.some((t) => readFlags.has(t.text))) return true;
     return !args.some((t) => !t.text.startsWith("-") && t.text !== "");
   },
+
   // `git remote` / `git remote -v` / `git remote show|get-url X` read; the rest writes.
   remote: (args) => {
     const first = firstWord(args);
     if (first === undefined) return true;
     return ["show", "get-url"].includes(first.text);
   },
+
   // bare `git stash` stashes (mutates); only list/show read.
   stash: (args) => {
     const first = firstWord(args);
     return first !== undefined && ["list", "show"].includes(first.text);
   },
+
   // bare `git worktree` prints usage; `git worktree list` reads; the rest writes.
   worktree: (args) => {
     const first = firstWord(args);
     return first === undefined || first.text === "list";
   },
+
   // bare `git submodule` prints usage; `git submodule status` reads; the rest writes.
   submodule: (args) => {
     const first = firstWord(args);
     return first === undefined || first.text === "status";
   },
+
   // bare `git notes` prints usage; list/show read; the rest writes.
   notes: (args) => {
     const first = firstWord(args);
     return first === undefined || ["list", "show"].includes(first.text);
   },
+
   // bare `git bisect` prints usage; `git bisect log` reads; the rest drives a bisect.
   bisect: (args) => {
     const first = firstWord(args);
@@ -603,6 +611,7 @@ function scanSegment(tokens: RawToken[], depth: number): GuardHit | null {
       }
     }
   }
+
   if (depth >= MAX_SHELL_DEPTH) {
     // Too deep to inspect faithfully: fail closed on any git/gh word.
     const suspicious = tokens.some((t) => !t.quoted && (isGitToken(t.text) || isGhToken(t.text)));
@@ -613,6 +622,7 @@ function scanSegment(tokens: RawToken[], depth: number): GuardHit | null {
       );
     }
   }
+
   for (const { index, isGh } of invocationIndices(tokens)) {
     const hit = inspectInvocation(tokens, index, isGh);
     if (hit !== null) return hit;
